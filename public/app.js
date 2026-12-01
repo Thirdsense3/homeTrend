@@ -3084,7 +3084,13 @@ function profileCalc(Ln, Pf, getProfile) {
   let rateRef = null; // 한국은행 주담대 평균 금리 [기준월, 값]
   let el = null;
   const write = () => { try { localStorage.setItem(CALC_KEY, JSON.stringify(input)); } catch (_) { /* 저장 불가 */ } };
-  const num = (v) => { const n = Number(String(v ?? '').replace(/[,\s]/g, '')); return Number.isFinite(n) && n > 0 ? n : null; };
+  // 빈 칸은 null(입력 안 함). 매매가는 양수만, 기타 비용은 0원도 받는다
+  const num = (v, min = 1) => {
+    const t = String(v ?? '').replace(/[,\s]/g, '');
+    if (!t) return null;
+    const n = Number(t);
+    return Number.isFinite(n) && n >= min ? n : null;
+  };
   const rate = () => input.rate ?? rateRef?.[1] ?? 4;
   const pct = (x, d = 0) => `${(x * 100).toFixed(d)}%`;
   const row = (label, v, cls = '') => `<tr class="${cls}"><td class="l">${label}</td><td>${v}</td></tr>`;
@@ -3161,7 +3167,7 @@ function profileCalc(Ln, Pf, getProfile) {
       else if (t.name === 'over85') input.over85 = t.checked;
       else if (t.name === 'rate') { const n = Number(t.value); input.rate = t.value.trim() && Number.isFinite(n) && n >= 0 && n <= 30 ? n : null; }
       else {
-        input[t.name] = num(t.value);
+        input[t.name] = num(t.value, t.name === 'other' ? 0 : 1);
         const o = el.querySelector(`[data-eok="${t.name}"]`);
         if (o) o.textContent = input[t.name] ? fmtEok(input[t.name]) : '';
       }

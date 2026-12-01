@@ -92,3 +92,38 @@ test('maxPrice: 필요 현금이 내 자금 이하인 최대 가격', () => {
   assert.ok(L.evaluate(s, { price: top + 100, code: '11680', rate: 4 }).need > s.funds);
   assert.equal(L.maxPrice(P.summary({ homes: 0 }), { code: '11680', rate: 4 }), null);
 });
+
+test('evaluate: 소득 0원은 미입력과 다르다 → DSR 한도 0', () => {
+  const zero = L.evaluate(me({ income: 0, cash: 40000 }), { price: 80000, code: '11680', rate: 4 });
+  assert.equal(zero.incomeMissing, false);
+  assert.equal(zero.limits.dsr, 0);
+  assert.equal(zero.binding, 'dsr');
+  assert.equal(zero.loan, 0);
+  assert.equal(zero.payRatio, null);
+  const missing = L.evaluate(me({ income: null, cash: 40000 }), { price: 80000, code: '11680', rate: 4 });
+  assert.equal(missing.incomeMissing, true);
+  assert.equal(missing.limits.dsr, null);
+  assert.equal(missing.loan, 56000);
+  assert.ok(L.maxPrice(me({ income: 0, cash: 40000 }), { code: '11680', rate: 4 }) < L.maxPrice(me({ income: null, cash: 40000 }), { code: '11680', rate: 4 }));
+});
+
+test('stressRatio: 고정 기간(5년) ÷ 만기 비중으로 혼합형·주기형 반영 비율이 달라진다', () => {
+  assert.equal(L.stressRatio('variable', 10), 1);
+  assert.equal(L.stressRatio('fixed', 30), 0);
+  assert.equal(L.stressRatio('mixed', 30), 0.8); // 16.7%
+  assert.equal(L.stressRatio('mixed', 20), 0.8); // 25%
+  assert.equal(L.stressRatio('mixed', 15), 0.6); // 33.3%
+  assert.equal(L.stressRatio('mixed', 10), 0.4); // 50%
+  assert.equal(L.stressRatio('periodic', 30), 0.4);
+  assert.equal(L.stressRatio('periodic', 15), 0.3);
+  assert.equal(L.stressRatio('periodic', 10), 0.2);
+  // 10년 혼합형: 가산 1.2%p → 연소득 3천만 원이면 한도 약 9,341만 원
+  const r = L.evaluate(me({ income: 3000, term: 10 }), { price: 80000, code: '11680', rate: 4 });
+  near(r.stressAdd, 1.2, 1e-9);
+  assert.ok(Math.abs(r.loan - 9341) <= 1, `${r.loan}`);
+});
+
+test('evaluate: 기타 비용 0원은 어림값으로 바꾸지 않는다', () => {
+  assert.equal(L.evaluate(me(), { price: 80000, code: '11680', rate: 4, other: 0 }).other, 0);
+  assert.equal(L.evaluate(me(), { price: 80000, code: '11680', rate: 4, other: null }).other, 160);
+});
