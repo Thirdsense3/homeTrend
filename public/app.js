@@ -209,6 +209,11 @@ async function getApt(code, key, months, jeonseOk) {
 const monthOpts = (opts) => (STATIC ? opts.filter(([m]) => m <= state.meta.months) : opts);
 
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+// '#rrggbb'(또는 '#rgb') 색에 투명도를 붙인 rgba 문자열. 캔버스 그라디언트용
+const withAlpha = (hex, a) => {
+  const h = hex.replace('#', ''), f = h.length === 3 ? [...h].map((c) => c + c).join('') : h.slice(0, 6);
+  return `rgba(${parseInt(f.slice(0, 2), 16)}, ${parseInt(f.slice(2, 4), 16)}, ${parseInt(f.slice(4, 6), 16)}, ${a})`;
+};
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const PYEONG = 3.305785;
 // 면적 표시 단위: ㎡(기본) 또는 평. 상단에서 고르고 이 브라우저에 기억한다 (initUnit)
@@ -1539,8 +1544,9 @@ async function viewOverview(group, id) {
     ${J ? '' : `<p class="muted" id="forecastNote"></p>
     <details class="card candidate-note"><summary>최근 상승·거래 신호 (실험) — 계산 기준</summary><p>3개월 가격 흐름 25점 · 12개월 가격 흐름 25점 · 36개월 중위 대비 거래량 30점 · 전세가율 20점, 100점 만점으로 현재 관측 지표를 비교합니다. 점수가 높을수록 최근 가격 상승과 거래 증가가 뚜렷하다는 뜻입니다. 표의 점수를 누르면 항목별 점수가 보입니다. 5년 후 급등 확률이나 예상 수익률은 아니며, 장기 예측 성능은 아직 검증되지 않았습니다.</p><p>완성월 36개월 이상, 거래가 있는 달 30개월 이상, 최근 월평균 거래 10건 이상일 때 표시합니다. 수집 누락이 있는 지역은 점수를 표시하지 않습니다. 공급·교통·정비사업은 아직 반영하지 않았습니다.</p></details>
     <div class="card">
-      <div class="row" style="margin-bottom:8px"><h2 style="margin:0">국면 지도 — 가격 변화 × 거래량 ${tip('가로는 거래량(최근 3개월 월평균 ÷ 36개월 월 거래량 중위값), 세로는 3개월 가격 변화예요. 회색 띠(거래량 ±15%, 가격 ±1.5%) 안은 그 축이 평년 수준이라 방향을 붙이지 않아요. 벌집순환 국면 이름(①~⑥)은 거래량이 띠 밖에 있을 때만 붙여요. 점에 마우스를 올리면 6개월 전 → 3개월 전 → 지금 이동 경로가 보이고, 누르면 지역 화면으로 가요. ‘모든 지역 최근 이동 방향’을 켜면 지역마다 3개월 전 → 지금 움직임을 화살표로 보여줘요.')}</h2><span class="spacer"></span><label class="muted" style="font-size:12px"><input type="checkbox" id="trail" ${state.trail ? 'checked' : ''}> 모든 지역 최근 이동 방향</label></div>
+      <div class="row" style="margin-bottom:8px"><h2 style="margin:0">국면 지도 — 가격 변화 × 거래량 ${tip('가로는 거래량(최근 3개월 월평균 ÷ 36개월 월 거래량 중위값), 세로는 3개월 가격 변화예요. 회색 띠(거래량 ±15%, 가격 ±1.5%) 안은 그 축이 평년 수준이라 방향을 붙이지 않아요. 벌집순환 국면 이름(①~⑥)은 거래량이 띠 밖에 있을 때만 붙여요. 점에 마우스를 올리면 6개월 전 → 3개월 전 → 지금 이동 경로가 보이고, 누르면 지역 화면으로 가요. ‘모든 지역 최근 이동 방향’을 켜면 지역마다 3개월 전 → 지금 움직임을 화살표로 보여줘요. 가격 변화가 커졌으면 빨강, 작아졌으면 파랑이에요.')}</h2><span class="spacer"></span><label class="muted" style="font-size:12px"><input type="checkbox" id="trail" ${state.trail ? 'checked' : ''}> 모든 지역 최근 이동 방향</label></div>
       <div class="chart-box tall"><canvas id="phaseMap"></canvas></div>
+      <p class="muted trail-legend" id="trailLegend" ${state.trail ? '' : 'hidden'}>선은 3개월 전 → 지금. 옅은 쪽이 3개월 전이고 화살표가 지금이에요. <span class="up">빨강</span>은 가격 변화가 커진 지역, <span class="down">파랑</span>은 작아진 지역이에요.</p>
     </div>`}
     <div id="macro"></div>
     <div class="card"><div class="row"><h2 style="margin:0">지역별 지표</h2><span class="muted" id="ovBasis" style="font-size:12px"></span><span class="spacer"></span><span id="ovSort"></span></div><div class="table-wrap mcards"><table><thead></thead><tbody></tbody></table></div></div>`;
@@ -1607,7 +1613,7 @@ async function viewOverview(group, id) {
     map.data.datasets[1].data = state.trail ? pts.flatMap((p) => p.trail.slice(-1)) : []; // 전체 보기에서 그리는 3개월 전 위치만 축 범위에 넣는다
     map.update('none');
   };
-  document.getElementById('trail')?.addEventListener('change', (e) => { state.trail = e.target.checked; refreshMap(); });
+  document.getElementById('trail')?.addEventListener('change', (e) => { state.trail = e.target.checked; document.getElementById('trailLegend').hidden = !state.trail; refreshMap(); });
   for (const el of app.querySelectorAll('#regionQuery, #likedRegions, input[name="regionCode"]')) el.addEventListener(el.id === 'regionQuery' ? 'input' : 'change', () => { render(); refreshMap(); });
   document.getElementById('resetRegions').addEventListener('click', () => { document.getElementById('regionQuery').value = ''; document.getElementById('likedRegions').checked = false; app.querySelectorAll('input[name="regionCode"]').forEach((x) => { x.checked = false; }); render(); refreshMap(); });
   render(); refreshMap();
@@ -1746,12 +1752,24 @@ function phaseMap(canvas) {
             x2 -= ux * 9; y2 -= uy * 9;
             head = [x2, y2, ux, uy];
           }
-          ctx.globalAlpha = (one ? 0.35 + 0.6 * k : 0.55) * (dim ? 0.3 : 1);
-          ctx.lineWidth = one ? 1.5 + k : 1.25;
+          if (one) {
+            ctx.globalAlpha = (0.35 + 0.6 * k) * (dim ? 0.3 : 1);
+            ctx.lineWidth = 1.5 + k;
+            ctx.strokeStyle = ctx.fillStyle = css('--series-1');
+          } else {
+            // 전체 보기: 선끼리 구분되게 가격 변화가 커진 쪽(위로)은 빨강, 작아진 쪽은 파랑.
+            // 3개월 전 쪽은 거의 투명하게 시작해 지금 쪽으로 진해져서, 긴 꼬리가 겹쳐도 방향과 끝점이 먼저 읽힌다 (#54)
+            const color = css(p.y >= trail[0].y ? '--up' : '--down');
+            const g = ctx.createLinearGradient(x1, y1, x2, y2);
+            g.addColorStop(0, withAlpha(color, 0.05)); g.addColorStop(1, withAlpha(color, 0.9));
+            ctx.globalAlpha = dim ? 0.3 : 1;
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = g; ctx.fillStyle = withAlpha(color, 0.9);
+          }
           ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
         }
         if (head) {
-          const [tx, ty, ux, uy] = head, s1 = one ? 7 : 5, w = s1 * 0.6;
+          const [tx, ty, ux, uy] = head, s1 = 8, w = s1 * 0.6;
           ctx.beginPath();
           ctx.moveTo(tx, ty);
           ctx.lineTo(tx - ux * s1 - uy * w, ty - uy * s1 + ux * w);
@@ -1791,6 +1809,9 @@ function phaseMap(canvas) {
         const spot = spots.find(([x, y]) => !hit([x, y - H / 2, x + w, y + H / 2]));
         if (!spot) return;
         taken.push([spot[0], spot[1] - H / 2, spot[0] + w, spot[1] + H / 2]);
+        // 이동선이 이름표를 지나가도 읽히게 배경색 테두리를 먼저 그린다 (#54)
+        ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.strokeStyle = css('--surface');
+        ctx.strokeText(text, spot[0], spot[1]);
         ctx.fillText(text, spot[0], spot[1]);
       });
       ctx.restore();
