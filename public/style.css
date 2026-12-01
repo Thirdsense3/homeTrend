@@ -430,6 +430,7 @@ ul.changes a { color: var(--series-1); text-decoration: none; }
 .pf-tables td .muted { font-size: 12px; }
 .pf-tables tr.bind td { font-weight: 600; }
 .pf-tables .l { white-space: normal; }
+.trail-legend { font-size: 12px; margin: 6px 0 0; }
 
 /* iOS Safari는 글자가 16px보다 작은 입력 칸을 누르면 화면을 확대하고 원래대로 돌리지 않는다 (#58).
    터치 기기에서는 입력·선택 칸만 16px로 맞춰 확대되지 않게 한다. 확대를 막는 viewport 설정(maximum-scale)은 손가락 확대까지 막아서 쓰지 않는다 */
