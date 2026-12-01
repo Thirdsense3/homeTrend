@@ -3107,8 +3107,9 @@ function profileCalc(Ln, Pf, getProfile) {
     const lim = (k, label, v, how) => row(`${label}${r.binding === k ? ' <span class="tag high">걸림</span>' : ''}<div class="muted">${how}</div>`, v == null ? '–' : fmtEok(Math.floor(v)), r.binding === k ? 'bind' : '');
     const t = r.tax;
     const notes = [
-      r.landPermit && `토지거래허가구역(${fmtDate(r.landPermit.until)}까지 지정${r.landPermit.pending ? ', 연장 여부 확인 중' : ''})이라 계약 전에 허가를 받아야 하고 ${R.landPermit.residenceYears}년 실거주 의무가 있어요. 세입자가 있는 집은 실거주 유예를 2027-12-31까지 신청하면 지금 계약과 갱신 1회까지 입주를 미룰 수 있어요(2026-05-12부터 계속 무주택, 늦어도 2029년 입주${r.landPermit.policy === '2025-10-market-stabilization' ? '' : ', 이 지역 적용 여부는 확인 필요'}). 다만 생애최초 LTV 70%를 받으면 6개월 안에 전입해야 해서 함께 쓰기 어려워요.`,
-      getProfile().firstTime && `생애최초 LTV 70%는 ${R.moveInMonths}개월 안에 전입해야 해요.`,
+      r.landPermit && `토지거래허가구역(${fmtDate(r.landPermit.until)}까지 지정${r.landPermit.pending ? ', 연장 여부 확인 중' : ''})이라 계약 전에 허가를 받아야 하고 ${R.landPermit.residenceYears}년 실거주 의무가 있어요.`,
+      r.landPermit && `세입자가 있는 집은 토지거래허가의 실거주 유예를 받을 수도 있지만 요건을 따로 확인해야 해요. 2026-10-01 당시 임대 중인 집이어야 하고, 2027-12-31까지 신청해야 해요. 갱신계약까지 미루려면 유예 신청 전에 갱신계약을 맺고 그 계약이 2026-10-01~2027-12-31 안에 시작해야 해요. 매수자는 2026-05-12부터 계속 무주택이어야 하고, 늦어도 2029년에는 입주해야 해요.${r.landPermit.policy === '2025-10-market-stabilization' ? '' : ' 이 지역에 적용되는지도 확인이 필요해요.'} 이 화면은 이 요건을 판정하지 않아요.`,
+      r.loan > 0 && `수도권·규제지역에서 집을 사려고 주담대를 받으면 생애최초 여부와 관계없이 원칙적으로 ${R.moveInMonths}개월 안에 전입해야 해요. 토지거래허가의 실거주 유예와는 별도 요건이라, 세입자가 있는 집에 대출을 받아 입주를 미루려면 금융기관의 전입 의무 예외 요건을 따로 확인해야 해요.`,
       r.incomeMissing && '소득이 없어 DSR 한도를 빼고 계산했어요.',
       s.debtYear > 0 && '기존 대출은 입력한 월 상환액으로 셌어요. 은행은 신용대출 등을 정해진 만기로 다시 계산해 더 크게 볼 수 있어요.',
       getProfile().term > R.maxTermYears && `수도권 주담대 만기는 ${R.maxTermYears}년까지라 ${R.maxTermYears}년으로 계산했어요.`,
