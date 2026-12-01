@@ -297,7 +297,7 @@ body.busy .top::after {
   .mcards thead { display: none; }
   .mcards table, .mcards tbody { display: block; }
   .mcards tbody tr {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px;
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 12px;
     padding: 12px 14px; margin-bottom: 8px; border: 1px solid var(--border); border-radius: 12px;
   }
   .mcards td { border: 0; padding: 0; text-align: left; white-space: normal; font-size: 13px; }
@@ -306,6 +306,7 @@ body.busy .top::after {
   .mcards td:first-child::before, .mcards td[data-label=""]::before { display: none; }
   .mcards tbody tr { position: relative; }
   .mcards td[data-label=""] { position: absolute; top: 10px; right: 10px; } /* ★ */
+  .mcards details.cand small { white-space: normal; } /* 좁은 화면(375px)에서 카드 밖으로 밀어내지 않게 */
 }
 
 #regionJump { max-width: 180px; min-width: 0; }
@@ -429,3 +430,10 @@ ul.changes a { color: var(--series-1); text-decoration: none; }
 .pf-tables td .muted { font-size: 12px; }
 .pf-tables tr.bind td { font-weight: 600; }
 .pf-tables .l { white-space: normal; }
+
+/* iOS Safari는 글자가 16px보다 작은 입력 칸을 누르면 화면을 확대하고 원래대로 돌리지 않는다 (#58).
+   터치 기기에서는 입력·선택 칸만 16px로 맞춰 확대되지 않게 한다. 확대를 막는 viewport 설정(maximum-scale)은 손가락 확대까지 막아서 쓰지 않는다 */
+@media (pointer: coarse) {
+  /* #regionJump 같은 id 선택자의 font: inherit보다 앞서야 해서 !important */
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px !important; }
+}
