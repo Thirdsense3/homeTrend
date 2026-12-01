@@ -43,6 +43,7 @@
   { "code": "41410", "name": "군포시", "group": "경기", "demoBase": 2000 },
   { "code": "41310", "name": "구리시", "group": "경기", "demoBase": 2400 },
   { "code": "41360", "name": "남양주시", "group": "경기", "demoBase": 1700 },
+  { "code": "41610", "name": "광주시", "group": "경기", "demoBase": 1700 },
   { "code": "41285", "name": "고양 일산동구", "group": "경기", "demoBase": 1800 },
   { "code": "41287", "name": "고양 일산서구", "group": "경기", "demoBase": 1700 },
   { "code": "41281", "name": "고양 덕양구", "group": "경기", "demoBase": 2000 },
