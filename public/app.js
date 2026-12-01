@@ -3107,7 +3107,7 @@ function profileCalc(Ln, Pf, getProfile) {
     const lim = (k, label, v, how) => row(`${label}${r.binding === k ? ' <span class="tag high">걸림</span>' : ''}<div class="muted">${how}</div>`, v == null ? '–' : fmtEok(Math.floor(v)), r.binding === k ? 'bind' : '');
     const t = r.tax;
     const notes = [
-      r.landPermit && `토지거래허가구역(${fmtDate(R.landPermit.until)}까지 지정, 연장 여부 확인 중)이라 계약 전에 허가를 받아야 하고 ${R.landPermit.residenceYears}년 실거주 의무가 있어요. 세입자가 있는 집을 사서 전세를 끼고 들어가는 방식은 실거주 유예 요건을 따로 확인해야 해요.`,
+      r.landPermit && `토지거래허가구역(${fmtDate(r.landPermit.until)}까지 지정${r.landPermit.pending ? ', 연장 여부 확인 중' : ''})이라 계약 전에 허가를 받아야 하고 ${R.landPermit.residenceYears}년 실거주 의무가 있어요. 세입자가 있는 집은 실거주 유예를 2027-12-31까지 신청하면 지금 계약과 갱신 1회까지 입주를 미룰 수 있어요(2026-05-12부터 계속 무주택, 늦어도 2029년 입주${r.landPermit.policy === '2025-10-market-stabilization' ? '' : ', 이 지역 적용 여부는 확인 필요'}). 다만 생애최초 LTV 70%를 받으면 6개월 안에 전입해야 해서 함께 쓰기 어려워요.`,
       getProfile().firstTime && `생애최초 LTV 70%는 ${R.moveInMonths}개월 안에 전입해야 해요.`,
       r.incomeMissing && '소득이 없어 DSR 한도를 빼고 계산했어요.',
       s.debtYear > 0 && '기존 대출은 입력한 월 상환액으로 셌어요. 은행은 신용대출 등을 정해진 만기로 다시 계산해 더 크게 볼 수 있어요.',
