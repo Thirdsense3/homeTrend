@@ -127,3 +127,16 @@ test('evaluate: 기타 비용 0원은 어림값으로 바꾸지 않는다', () =
   assert.equal(L.evaluate(me(), { price: 80000, code: '11680', rate: 4, other: 0 }).other, 0);
   assert.equal(L.evaluate(me(), { price: 80000, code: '11680', rate: 4, other: null }).other, 160);
 });
+
+test('규제지역·토지거래허가: 동탄·기흥·구리(2026-07)와 지정마다 다른 기한', () => {
+  for (const c of ['41597', '41463', '41310']) assert.equal(L.isRegulated(c), true);
+  assert.equal(L.isRegulated('41595'), false); // 화성 병점구는 아님
+  assert.equal(L.landPermitZone('11680', '2026-12-31').pending, true);
+  assert.equal(L.landPermitZone('11680', '2027-01-01'), null);
+  assert.equal(L.landPermitZone('41597', '2026-07-04'), null); // 효력 전
+  assert.equal(L.landPermitZone('41597', '2027-06-01').until, '2027-12-31');
+  assert.equal(L.isLandPermit('41310', '2028-01-01'), false);
+  const r = L.evaluate(me({ firstTime: false }), { price: 80000, code: '41463', rate: 4 });
+  assert.equal(r.regulated, true);
+  assert.equal(r.ltvRate, 0.4);
+});
