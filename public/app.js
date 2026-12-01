@@ -1809,6 +1809,9 @@ function phaseMap(canvas) {
         const spot = spots.find(([x, y]) => !hit([x, y - H / 2, x + w, y + H / 2]));
         if (!spot) return;
         taken.push([spot[0], spot[1] - H / 2, spot[0] + w, spot[1] + H / 2]);
+        // 이동선이 이름표를 지나가도 읽히게 배경색 테두리를 먼저 그린다 (#54)
+        ctx.lineWidth = 3; ctx.lineJoin = 'round'; ctx.strokeStyle = css('--surface');
+        ctx.strokeText(text, spot[0], spot[1]);
         ctx.fillText(text, spot[0], spot[1]);
       });
       ctx.restore();
