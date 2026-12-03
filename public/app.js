@@ -1711,7 +1711,14 @@ const trailTipSide = (ctx) => {
     if (dx > 0 && cx - room > a.left) return { xAlign: 'right' };
     if (dx <= 0 && cx + room < a.right) return { xAlign: 'left' };
   }
-  return { yAlign: dy < 0 ? 'top' : 'bottom' };
+  // 위·아래도 그 방향에 툴팁이 들어갈 자리가 있을 때만 고른다. 모자라면 Chart.js가 툴팁을 캔버스 안으로 밀어
+  // 지금 점을 덮으므로, 반대쪽에 자리가 있으면 그쪽, 둘 다 없으면 자동 배치로 둔다
+  const h = (ctx.tooltip?.height || 50) + 12; // 툴팁 높이 + 화살꼬리·여백
+  const fits = { bottom: cy - h >= 0, top: cy + h <= c.height }; // yAlign 'bottom'은 점 위, 'top'은 점 아래
+  const want = dy < 0 ? 'top' : 'bottom', other = want === 'top' ? 'bottom' : 'top';
+  if (fits[want]) return { yAlign: want };
+  if (fits[other]) return { yAlign: other };
+  return {};
 };
 function phaseMap(canvas) {
   const quadrants = {
