@@ -1544,9 +1544,9 @@ async function viewOverview(group, id) {
     ${J ? '' : `<p class="muted" id="forecastNote"></p>
     <details class="card candidate-note"><summary>최근 상승·거래 신호 (실험) — 계산 기준</summary><p>3개월 가격 흐름 25점 · 12개월 가격 흐름 25점 · 36개월 중위 대비 거래량 30점 · 전세가율 20점, 100점 만점으로 현재 관측 지표를 비교합니다. 점수가 높을수록 최근 가격 상승과 거래 증가가 뚜렷하다는 뜻입니다. 표의 점수를 누르면 항목별 점수가 보입니다. 5년 후 급등 확률이나 예상 수익률은 아니며, 장기 예측 성능은 아직 검증되지 않았습니다.</p><p>완성월 36개월 이상, 거래가 있는 달 30개월 이상, 최근 월평균 거래 10건 이상일 때 표시합니다. 수집 누락이 있는 지역은 점수를 표시하지 않습니다. 공급·교통·정비사업은 아직 반영하지 않았습니다.</p></details>
     <div class="card">
-      <div class="row" style="margin-bottom:8px"><h2 style="margin:0">국면 지도 — 가격 변화 × 거래량 ${tip('가로는 거래량(최근 3개월 월평균 ÷ 36개월 월 거래량 중위값), 세로는 3개월 가격 변화예요. 회색 띠(거래량 ±15%, 가격 ±1.5%) 안은 그 축이 평년 수준이라 방향을 붙이지 않아요. 벌집순환 국면 이름(①~⑥)은 거래량이 띠 밖에 있을 때만 붙여요. 점에 마우스를 올리면 6개월 전 → 3개월 전 → 지금 이동 경로가 보이고, 누르면 지역 화면으로 가요. ‘모든 지역 최근 이동 방향’을 켜면 지역마다 3개월 전 → 지금 움직임을 화살표로 보여줘요. 가격 변화가 커졌으면 빨강, 작아졌으면 파랑이에요.')}</h2><span class="spacer"></span><label class="muted" style="font-size:12px"><input type="checkbox" id="trail" ${state.trail ? 'checked' : ''}> 모든 지역 최근 이동 방향</label></div>
+      <div class="row" style="margin-bottom:8px"><h2 style="margin:0">국면 지도 — 가격 변화 × 거래량 ${tip('가로는 거래량(최근 3개월 월평균 ÷ 36개월 월 거래량 중위값), 세로는 3개월 가격 변화예요. 회색 띠(거래량 ±15%, 가격 ±1.5%) 안은 그 축이 평년 수준이라 방향을 붙이지 않아요. 벌집순환 국면 이름(①~⑥)은 거래량이 띠 밖에 있을 때만 붙여요. 점에 마우스를 올리면 6개월 전 → 3개월 전 → 지금 이동 경로가 보이고, 누르면 지역 화면으로 가요. 빈 원이 시작점, 화살표가 지금이에요. ‘모든 지역 최근 이동 방향’을 켜면 지역마다 3개월 전 → 지금 움직임을 화살표로 보여줘요. 가격 변화가 커졌으면 빨강, 작아졌으면 파랑이에요.')}</h2><span class="spacer"></span><label class="muted" style="font-size:12px"><input type="checkbox" id="trail" ${state.trail ? 'checked' : ''}> 모든 지역 최근 이동 방향</label></div>
       <div class="chart-box tall"><canvas id="phaseMap"></canvas></div>
-      <p class="muted trail-legend" id="trailLegend" ${state.trail ? '' : 'hidden'}>선은 3개월 전 → 지금. 옅은 쪽이 3개월 전이고 화살표가 지금이에요. <span class="up">빨강</span>은 가격 변화가 커진 지역, <span class="down">파랑</span>은 작아진 지역이에요.</p>
+      <p class="muted trail-legend" id="trailLegend" ${state.trail ? '' : 'hidden'}>선은 3개월 전 → 지금. 빈 원이 3개월 전(시작), 화살표가 가리키는 점이 지금이에요. <span class="up">빨강</span>은 가격 변화가 커진 지역, <span class="down">파랑</span>은 작아진 지역이에요.</p>
     </div>`}
     <div id="macro"></div>
     <div class="card"><div class="row"><h2 style="margin:0">지역별 지표</h2><span class="muted" id="ovBasis" style="font-size:12px"></span><span class="spacer"></span><span id="ovSort"></span></div><div class="table-wrap mcards"><table><thead></thead><tbody></tbody></table></div></div>`;
@@ -1610,7 +1610,7 @@ async function viewOverview(group, id) {
       .map((r) => ({ x: r.ind.volVsAvg * 100, y: r.ind.chg3m * 100, label: r.name.replace(/ \(.+\)/, ''), code: r.code, phase: r.ind.phase,
         trail: (r.ind.trail || []).map((t) => ({ x: t.volVsAvg * 100, y: t.chg3m * 100, ym: t.ym })) }));
     map.data.datasets[0].data = pts;
-    map.data.datasets[1].data = state.trail ? pts.flatMap((p) => p.trail.slice(-1)) : []; // 전체 보기에서 그리는 3개월 전 위치만 축 범위에 넣는다
+    map.data.datasets[1].data = pts.flatMap((p) => p.trail); // 마우스를 올렸을 때 그리는 6개월 전 위치까지 축 범위에 넣어 경로가 잘리지 않게 (#54)
     map.update('none');
   };
   document.getElementById('trail')?.addEventListener('change', (e) => { state.trail = e.target.checked; document.getElementById('trailLegend').hidden = !state.trail; refreshMap(); });
@@ -1698,6 +1698,21 @@ async function renderMacro(id) {
   }
 }
 
+// 국면 지도 이동선 색: 전체 보기에선 3개월 전보다 가격 변화가 커졌으면 빨강, 작아졌으면 파랑. 아니면 기본 색 (#54)
+const trailColor = (p) => (state.trail && p.trail?.length ? css(p.y >= p.trail.at(-1).y ? '--up' : '--down') : css('--series-1'));
+// 툴팁이 이동선·화살표를 가리지 않게, 지난 위치들이 있는 쪽의 반대편에 띄운다. 옆에 자리가 없으면 위·아래로 (#54)
+const trailTipSide = (ctx) => {
+  const c = ctx.chart, p = c.data.datasets[0].data.find((d) => d.code === c.$hover);
+  if (!p?.trail?.length) return {};
+  const { x, y } = c.scales, a = c.chartArea, cx = x.getPixelForValue(p.x), cy = y.getPixelForValue(p.y);
+  const dx = p.trail.reduce((s, t) => s + x.getPixelForValue(t.x) - cx, 0), dy = p.trail.reduce((s, t) => s + y.getPixelForValue(t.y) - cy, 0);
+  const room = 200; // 툴팁 너비 + 여유
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    if (dx > 0 && cx - room > a.left) return { xAlign: 'right' };
+    if (dx <= 0 && cx + room < a.right) return { xAlign: 'left' };
+  }
+  return { yAlign: dy < 0 ? 'top' : 'bottom' };
+};
 function phaseMap(canvas) {
   const quadrants = {
     id: 'quadrants',
@@ -1729,16 +1744,20 @@ function phaseMap(canvas) {
       if (left && bottom) ctx.fillText('④ 침체기 · 가격↓ 거래↓', a.left + 8, a.bottom - 8);
       ctx.restore();
       // 이동 경로. 마우스를 올린 지역은 6개월 전 → 3개월 전 → 지금 전체를, 전체 보기는 25개 선이 엉키지 않게
-      // 최근 구간(3개월 전 → 지금)만 화살표로. 오래된 구간일수록 옅고 가늘게, 강조 중엔 나머지를 흐리게 (축 밖은 잘림)
+      // 최근 구간(3개월 전 → 지금)만 화살표로. 오래된 구간일수록 옅고 가늘게, 강조 중엔 나머지를 흐리게.
+      // 시작점은 빈 원(크게), 중간은 작은 점, 끝점은 지역 점 + 화살표로 모양을 달리해 방향이 읽히게 한다 (#54)
       ctx.save();
       ctx.beginPath(); ctx.rect(a.left, a.top, a.right - a.left, a.bottom - a.top); ctx.clip();
-      ctx.strokeStyle = css('--series-1'); ctx.fillStyle = css('--series-1'); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       const hover = c.$hover;
+      c.$marks = []; // 화살표·시작점 자리. 이름표가 이 위를 덮지 않게 afterDatasetsDraw에서 피한다
+      const mark = (mx, my, r) => c.$marks.push([mx - r, my - r, mx + r, my + r]);
       const paths = c.data.datasets[0].data.filter((p) => p.trail?.length && (state.trail || p.code === hover));
       paths.sort((p, q) => (p.code === hover) - (q.code === hover)); // 강조할 지역은 맨 위에
       for (const p of paths) {
         const one = p.code === hover, dim = hover != null && !one;
         const trail = one ? p.trail : p.trail.slice(-1);
+        const color = trailColor(p);
         const px = [...trail, p].map((t) => [x.getPixelForValue(t.x), y.getPixelForValue(t.y)]);
         const n = px.length - 1;
         let head = null;
@@ -1746,49 +1765,52 @@ function phaseMap(canvas) {
           const k = (i + 1) / n; // 1에 가까울수록 최근 구간 (전체 보기의 한 구간은 1)
           let [x1, y1] = px[i], [x2, y2] = px[i + 1];
           const len = Math.hypot(x2 - x1, y2 - y1);
-          if (i === n - 1) { // 마지막 구간은 지금 점(반지름 5 + 테두리) 앞에서 멈추고 화살표
-            if (len < 14) continue;
+          if (i === n - 1) { // 마지막 구간은 지금 점(반지름 5, 마우스를 올리면 7 + 테두리 2) 앞에서 멈추고 화살표
+            const gap = one ? 11 : 9;
+            if (len < gap + 10) continue;
             const ux = (x2 - x1) / len, uy = (y2 - y1) / len;
-            x2 -= ux * 9; y2 -= uy * 9;
+            x2 -= ux * gap; y2 -= uy * gap;
             head = [x2, y2, ux, uy];
           }
+          // 화살표 머리 밑까지만 선을 그어 뾰족한 끝이 뭉개지지 않게
+          const [ex, ey] = head && i === n - 1 ? [x2 - head[2] * 6, y2 - head[3] * 6] : [x2, y2];
           if (one) {
-            ctx.globalAlpha = (0.35 + 0.6 * k) * (dim ? 0.3 : 1);
+            ctx.globalAlpha = 0.35 + 0.6 * k;
             ctx.lineWidth = 1.5 + k;
-            ctx.strokeStyle = ctx.fillStyle = css('--series-1');
+            ctx.strokeStyle = color;
           } else {
-            // 전체 보기: 선끼리 구분되게 가격 변화가 커진 쪽(위로)은 빨강, 작아진 쪽은 파랑.
-            // 3개월 전 쪽은 거의 투명하게 시작해 지금 쪽으로 진해져서, 긴 꼬리가 겹쳐도 방향과 끝점이 먼저 읽힌다 (#54)
-            const color = css(p.y >= trail[0].y ? '--up' : '--down');
+            // 전체 보기: 3개월 전 쪽은 옅게 시작해 지금 쪽으로 진해져서, 긴 꼬리가 겹쳐도 방향과 끝점이 먼저 읽힌다
             const g = ctx.createLinearGradient(x1, y1, x2, y2);
-            g.addColorStop(0, withAlpha(color, 0.05)); g.addColorStop(1, withAlpha(color, 0.9));
+            g.addColorStop(0, withAlpha(color, 0.25)); g.addColorStop(1, withAlpha(color, 0.9));
             ctx.globalAlpha = dim ? 0.3 : 1;
             ctx.lineWidth = 2;
-            ctx.strokeStyle = g; ctx.fillStyle = withAlpha(color, 0.9);
+            ctx.strokeStyle = g;
           }
-          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(ex, ey); ctx.stroke();
         }
-        if (head) {
-          const [tx, ty, ux, uy] = head, s1 = 8, w = s1 * 0.6;
+        ctx.globalAlpha = dim ? 0.3 : 1;
+        if (head) { // 끝점: 화살표
+          const [tx, ty, ux, uy] = head, s1 = 10, w = s1 * 0.55;
           ctx.beginPath();
           ctx.moveTo(tx, ty);
           ctx.lineTo(tx - ux * s1 - uy * w, ty - uy * s1 + ux * w);
           ctx.lineTo(tx - ux * s1 + uy * w, ty - uy * s1 - ux * w);
-          ctx.closePath(); ctx.fill();
+          ctx.closePath(); ctx.fillStyle = color; ctx.fill();
+          mark(tx - ux * 5, ty - uy * 5, 7);
         }
-        if (one) { // 과거 위치: 빈 원 + 시점 (배경색 테두리로 선 위에서도 읽히게)
-          ctx.globalAlpha = 1; ctx.lineWidth = 1.5;
-          ctx.font = `11px ${Chart.defaults.font.family}`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-          p.trail.forEach((t, i) => {
-            const [cx, cy] = px[i];
-            ctx.beginPath(); ctx.arc(cx, cy, 3.5, 0, 7);
-            ctx.fillStyle = css('--surface'); ctx.fill(); ctx.stroke();
-            ctx.lineWidth = 3; ctx.strokeStyle = css('--surface'); ctx.strokeText(fmtYm(t.ym), cx, cy - 6);
-            ctx.fillStyle = css('--ink-2'); ctx.fillText(fmtYm(t.ym), cx, cy - 6);
-            ctx.lineWidth = 1.5; ctx.strokeStyle = css('--series-1');
-          });
-          ctx.fillStyle = css('--series-1');
-        }
+        // 시작점: 배경색을 채운 큰 빈 원, 중간 위치: 작은 점. 강조한 지역은 시점도 쓴다 (배경색 테두리로 선 위에서도 읽히게)
+        ctx.font = `11px ${Chart.defaults.font.family}`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+        trail.forEach((t, i) => {
+          const [cx, cy] = px[i], start = i === 0;
+          if (start) mark(cx, cy, 6);
+          ctx.beginPath(); ctx.arc(cx, cy, start ? 4.5 : 2.5, 0, 7);
+          if (start) { ctx.fillStyle = css('--surface'); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = color; ctx.stroke(); }
+          else { ctx.fillStyle = color; ctx.fill(); }
+          if (!one) return;
+          const label = `${fmtYm(t.ym)}${start ? ' 시작' : ''}`;
+          ctx.lineWidth = 3; ctx.strokeStyle = css('--surface'); ctx.strokeText(label, cx, cy - 7);
+          ctx.fillStyle = css('--ink-2'); ctx.fillText(label, cx, cy - 7);
+        });
       }
       ctx.restore();
     },
@@ -1799,7 +1821,7 @@ function phaseMap(canvas) {
       ctx.fillStyle = css('--ink-2'); ctx.font = `12px ${Chart.defaults.font.family}`; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
       const pts = c.getDatasetMeta(0).data;
       const R = 6, H = 14;
-      const taken = pts.map((p) => [p.x - R, p.y - R, p.x + R, p.y + R]);
+      const taken = [...pts.map((p) => [p.x - R, p.y - R, p.x + R, p.y + R]), ...(c.$marks || [])];
       const hit = (b) => b[0] < a.left || b[2] > a.right || b[1] < a.top || b[3] > a.bottom
         || taken.some((t) => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1]);
       pts.forEach((p, i) => {
@@ -1827,7 +1849,7 @@ function phaseMap(canvas) {
   return makeChart(canvas, {
     type: 'scatter',
     data: { datasets: [
-      { data: [], pointRadius: 5, pointHoverRadius: 7, backgroundColor: css('--series-1'), borderColor: css('--surface'), borderWidth: 2 },
+      { data: [], pointRadius: 5, pointHoverRadius: 7, backgroundColor: (c) => (c.raw ? trailColor(c.raw) : css('--series-1')), borderColor: css('--surface'), borderWidth: 2 },
       // 경로의 과거 위치 (축 범위 계산에도 포함)
       { data: [], pointRadius: 0, pointHoverRadius: 0 }, // 점은 그리지 않는다 (경로는 플러그인이 그림)
     ] },
@@ -1843,7 +1865,7 @@ function phaseMap(canvas) {
         const code = el ? e.chart.data.datasets[0].data[el.index].code : null;
         if (code !== e.chart.$hover) { e.chart.$hover = code; e.chart.draw(); }
       },
-      plugins: { tooltip: { filter: (i) => i.datasetIndex === 0, callbacks: { label: (c) => [`${c.raw.label} · ${c.raw.phase ? phaseTitle(c.raw.phase) : ''}`, `가격 ${c.raw.y >= 0 ? '+' : ''}${c.raw.y.toFixed(1)}% · 거래량 ${c.raw.x >= 0 ? '+' : ''}${c.raw.x.toFixed(0)}%`] } } },
+      plugins: { tooltip: { xAlign: (c) => trailTipSide(c).xAlign, yAlign: (c) => trailTipSide(c).yAlign, filter: (i) => i.datasetIndex === 0, callbacks: { label: (c) => [`${c.raw.label} · ${c.raw.phase ? phaseTitle(c.raw.phase) : ''}`, `가격 ${c.raw.y >= 0 ? '+' : ''}${c.raw.y.toFixed(1)}% · 거래량 ${c.raw.x >= 0 ? '+' : ''}${c.raw.x.toFixed(0)}%`] } } },
     },
     plugins: [quadrants],
   });
