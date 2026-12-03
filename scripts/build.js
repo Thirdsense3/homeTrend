@@ -1,9 +1,11 @@
 // 정적 사이트 빌드 (GitHub Pages용): dist/ 에 페이지 + 지역별 데이터 JSON 생성
 // 사용: npm run build  (BUILD_MONTHS=60 기본, MOLIT_API_KEY 없으면 데모 데이터)
+//   BUILD_HISTORY_MONTHS=120: 지역·단지 차트에 보여 줄 기간. 지표·예측·거래 이력은 BUILD_MONTHS로만 계산한다
+//   BACKFILL_MONTHS=1000: 한 번 빌드에서 새로 받을 과거 (지역 × 월) 수. 0이면 과거 자료를 받지 않는다
 require('../lib/env');
 const fs = require('fs');
 const path = require('path');
-const { getMonth, monthRange, currentYm, mode, pool } = require('../lib/data');
+const { getMonth, hasMonth, monthRange, currentYm, mode, pool } = require('../lib/data');
 const an = require('../lib/analyze');
 const { pack } = require('../lib/pack');
 const forecast = require('../lib/forecast');
@@ -20,6 +22,10 @@ const ROOT = path.join(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 const MONTHS = Number(process.env.BUILD_MONTHS) || 60;
 const OVERVIEW_MONTHS = 25;
+// 차트용 과거 자료. 지표(5년 고점·장기 평균 거래량)와 예측 검증 기준은 바꾸지 않고 차트 기간만 늘린다
+const HISTORY_MONTHS = Math.max(MONTHS, Number(process.env.BUILD_HISTORY_MONTHS) || 120);
+// 과거 자료는 일일 호출 한도(API마다 10,000회) 안에서 며칠에 나눠 받는다. 1,000개월이면 매매 약 1,000회, 전월세 약 1,000~3,000회
+const BACKFILL_MONTHS = process.env.BACKFILL_MONTHS == null ? 1000 : Number(process.env.BACKFILL_MONTHS) || 0;
 // 이 비율 이상 실패하면 배포를 중단해 이전 사이트를 유지
 const MAX_FAIL_RATIO = 0.05;
 
@@ -32,6 +38,8 @@ function write(rel, data) {
 
 (async () => {
   const yms = monthRange(MONTHS);
+  // 지표 기간보다 앞선 달 (차트 전용). 받아 둔 달만 쓰고, 새로 받는 건 빌드 끝(backfill)에서 한다
+  const olderYms = monthRange(HISTORY_MONTHS).slice(0, HISTORY_MONTHS - MONTHS);
   // 이번 달 매매도 받는다. 신고가 진행 중이라 지역 지표·예측·차트에는 넣지 않고(yms 밖),
   // 거래 이력·피드·관심단지에서 '이번 달 · 신고 진행 중'으로 따로 보여 준다. 월이 바뀌어도 이미 기록돼 있어 한꺼번에 몰리지 않는다.
   // 전세도 이번 달을 받아 지역 데이터 파일에만 넣는다 (전세 보기 단지 화면의 최근 전세). 거래 이력·지표·예측에는 넣지 않는다
@@ -79,8 +87,29 @@ function write(rel, data) {
     console.warn(`부동산원 지표 실패 (생략): ${e.message}`);
   }
 
+  // 받아 둔 과거 달을 최근 쪽부터 끊김 없이 이어지는 데까지만 읽는다 (API 호출 없음).
+  // 중간에 빈 달이 있으면 거래 0건으로 보이므로 그 앞은 쓰지 않는다. 매매·전월세가 모두 있어야 한 달로 친다
+  async function olderMonths(code) {
+    const out = { yms: [], trades: [], rents: [] };
+    for (let i = olderYms.length - 1; i >= 0; i--) {
+      const ym = olderYms[i];
+      if (!hasMonth('trade', code, ym) || !hasMonth('rent', code, ym)) break;
+      try {
+        const [t, r] = [await getMonth('trade', code, ym), await getMonth('rent', code, ym)];
+        out.yms.unshift(ym);
+        out.trades.unshift(...t);
+        out.rents.unshift(...r);
+      } catch (e) {
+        console.warn(`  [과거 자료 읽기 실패] ${code} ${ym}: ${e.message}`);
+        break;
+      }
+    }
+    return out;
+  }
+
   let done = 0;
   const search = {};
+  const olderCovered = {};
   const panels = [];
   await pool(regions, 2, async (r) => {
     const [tradeMonths, rentMonths] = [await fetchAll('trade', r.code, [...yms, partialYm]), await fetchAll('rent', r.code, [...yms, partialYm])];
@@ -91,7 +120,10 @@ function write(rel, data) {
     // 이전 이력과 비교해 거래마다 처음 확인한 빌드 번호(firstSeen)를 붙인다. 성공한 달만 비교한다
     const prev = no ? ledger.read(r.code) : null;
     const obs = no ? ledger.observe(prev, tradeMonths, no) : null;
-    bytes += write(`data/region/${r.code}.json`, pack(yms, all, allRents));
+    // 지역 데이터 파일에는 차트용 과거 달을 앞에 붙인다. 화면의 지역 지표는 고른 기간으로 계산하고, 개요 지표는 아래 yms로만 계산한다
+    const older = await olderMonths(r.code);
+    olderCovered[r.code] = older.yms.length;
+    bytes += write(`data/region/${r.code}.json`, pack([...older.yms, ...yms], [...older.trades, ...all], [...older.rents, ...allRents]));
     search[r.code] = an.searchEntries(trades);
     // 지표(고점·장기 평균 거래량)는 받은 기간 전체로 계산하고, 스파크라인·궤적용 시계열만 잘라 보낸다
     const { series, indicators } = an.regionSummary(yms, trades, rents);
@@ -166,6 +198,8 @@ function write(rel, data) {
     // 방문 측정 API (infra/, 저장소 변수 API_URL). 없으면 사이트가 아무것도 보내지 않는다
     api: /^https:\/\/[^\s"']+$/.test(process.env.API_URL || '') ? process.env.API_URL.replace(/\/+$/, '') : null,
     months: MONTHS,
+    // 지역 데이터 파일에 담을 수 있는 최대 기간 (차트 기간 선택지). 지역마다 실제로 받아 둔 기간은 파일의 yms 길이
+    historyMonths: HISTORY_MONTHS,
     yms,
     regions: regions.map(({ demoBase, ...r }) => r),
     missing,
@@ -201,6 +235,35 @@ function write(rel, data) {
   write('.nojekyll', '');
 
   console.log(`데이터 ${(bytes / 1024 / 1024).toFixed(1)}MB, 실패 ${failures.length}/${total}건`);
+  if (olderYms.length) {
+    const covered = Object.values(olderCovered);
+    console.log(`과거 자료: 지역별 ${Math.min(...covered)}~${Math.max(...covered)}/${olderYms.length}개월 반영`);
+  }
+  // 과거 자료 받아 두기 (다음 빌드부터 차트에 반영). 사이트 파일은 이미 다 썼으니 여기서 실패해도 배포에는 영향이 없다.
+  // 실패는 배포 중단 판정(failures)에 넣지 않는다. 한도 초과 등으로 한 번이라도 실패하면 오늘은 그만 받는다
+  if (mode() === 'live' && BACKFILL_MONTHS > 0 && olderYms.length) {
+    let fetched = 0, stopped = null;
+    const started = Date.now();
+    // 모든 지역이 고르게 늘어나도록 최근 달부터 한 달씩 지역을 돌며 받는다
+    outer: for (let i = olderYms.length - 1; i >= 0; i--) {
+      for (const r of regions) {
+        if (fetched >= BACKFILL_MONTHS) break outer;
+        const ym = olderYms[i];
+        // 이미 끊긴 지역은 그 앞을 받아도 쓰지 못하므로 끊긴 자리부터 채운다 (olderCovered는 최근 쪽부터 센 개수)
+        if (olderYms.length - i <= olderCovered[r.code]) continue;
+        const need = ['trade', 'rent'].filter((kind) => !hasMonth(kind, r.code, ym));
+        if (!need.length) continue;
+        try {
+          for (const kind of need) await getMonth(kind, r.code, ym);
+          fetched++;
+        } catch (e) {
+          stopped = `${r.code} ${ym}: ${e.message}`;
+          break outer;
+        }
+      }
+    }
+    console.log(`과거 자료 받기: ${fetched}개월 (${Math.round((Date.now() - started) / 60000)}분)${stopped ? ` · 중단 (${stopped})` : ''}`);
+  }
   failures.slice(0, 20).forEach((f) => console.warn(`  [실패] ${f.code} ${f.kind} ${f.ym}: ${f.error}`));
   if (failures.length > total * MAX_FAIL_RATIO) {
     console.error(`실패가 ${(MAX_FAIL_RATIO * 100).toFixed(0)}%를 넘어 빌드를 중단합니다 (이전 배포 유지).`);
