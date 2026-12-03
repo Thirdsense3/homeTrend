@@ -205,8 +205,8 @@ async function getApt(code, key, months, jeonseOk) {
     partialRents: pr,
   };
 }
-// 정적 사이트는 빌드한 기간까지만 선택 가능
-const monthOpts = (opts) => (STATIC ? opts.filter(([m]) => m <= state.meta.months) : opts);
+// 정적 사이트는 빌드한 기간까지만 선택 가능. 지표는 months(5년), 지역 데이터 파일은 historyMonths(10년)까지 담는다
+const monthOpts = (opts) => (STATIC ? opts.filter(([m]) => m <= (state.meta.historyMonths || state.meta.months)) : opts);
 
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 // '#rrggbb'(또는 '#rgb') 색에 투명도를 붙인 rgba 문자열. 캔버스 그라디언트용
@@ -2033,7 +2033,7 @@ async function viewRegion(code, id) {
         </div>
       </div>
       <div class="tv-box" id="pv"></div>
-      <p class="muted tv-note">아래 칸은 월별 ${L} 거래량 (점선 = ${volBase(J ? ind.jeonse : ind)} ${(J ? ind.jeonse : ind).volLong ?? '–'}건/월)${!J && s.some((r) => r.bulk) ? ' · 노란 막대 = 일괄 거래(지표에서 제외)' : ''} · 휠·핀치로 확대${pols.length ? policyNote(code) : ''}</p>
+      <p class="muted tv-note">아래 칸은 월별 ${L} 거래량 (점선 = ${volBase(J ? ind.jeonse : ind)} ${(J ? ind.jeonse : ind).volLong ?? '–'}건/월)${!J && s.some((r) => r.bulk) ? ' · 노란 막대 = 일괄 거래(지표에서 제외)' : ''} · 휠·핀치로 확대${pols.length ? policyNote(code) : ''}${STATIC && s.length < months ? ` · 과거 자료를 며칠에 나눠 받는 중이라 지금은 ${fmtYm(s[0].ym)}부터 있어요` : ''}</p>
     </div>
     <div class="${J ? '' : 'grid2'}">
       ${J ? '' : `<div class="card">
