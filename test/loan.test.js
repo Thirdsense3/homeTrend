@@ -116,7 +116,9 @@ test('stressRatio: 고정 기간(5년) ÷ 만기 비중으로 혼합형·주기�
   assert.equal(L.stressRatio('mixed', 10), 0.4); // 50%
   assert.equal(L.stressRatio('periodic', 30), 0.4);
   assert.equal(L.stressRatio('periodic', 15), 0.3);
-  assert.equal(L.stressRatio('periodic', 10), 0.2);
+  assert.equal(L.stressRatio('periodic', 10), 0.2); // 50%
+  assert.equal(L.stressRatio('periodic', 7), 0); // 71.4%: 원문 표3 '70% 이상 미적용'
+  assert.equal(L.stressRatio('mixed', 7), 0);
   // 10년 혼합형: 가산 1.2%p → 연소득 3천만 원이면 한도 약 9,341만 원
   const r = L.evaluate(me({ income: 3000, term: 10 }), { price: 80000, code: '11680', rate: 4 });
   near(r.stressAdd, 1.2, 1e-9);
