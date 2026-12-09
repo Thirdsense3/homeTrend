@@ -363,10 +363,23 @@ const watch = {
 // → 지금 목록과 snap의 차이가 보낼 변경이고, 항목마다 snap의 리비전(from)을 함께 보내 서버가 충돌을 판정한다. 기기 시각으로 정하지 않는다
 // homeTrend.syncHeld: { reason, changes: [{ id, v, name }] } 서버에 바로 반영하지 않고 사용자 확인을 기다리는 이 기기 변경
 //   conflict: 같은 항목을 다른 기기가 먼저 바꿈 / stale: 오래 동기화하지 않아 서버 목록을 먼저 받음 / link: 연결할 때 이 기기에만 있던 항목
+//   vault: 비밀번호를 넣어 다른 기기의 내 조건을 받았는데 이 기기에서 따로 입력한 값과 다름
+// 암호문 항목 x:profile 등 (로드맵 22번 2단계): 값은 lib/vault.js의 암호문 상자. homeTrend.sealed에 { id: 상자 }로 두고,
+// 다른 항목처럼 리비전으로만 맞춘다(서버는 내용을 볼 수 없다). 상자를 열고 만드는 일은 profileVault(아래 '내 조건')가 한다
 const SYNC_MONTHS = [36, 60, 120, 192]; // APT_MONTHS
 const SYNC_BATCH = 100; // 요청 하나에 담는 변경 수 (서버 MAX_CHANGES 300·본문 64KB 안)
+const SYNC_BYTES = 48 * 1024; // 요청 하나의 변경 크기 (본문 64KB 안. 암호문 항목은 하나에 16KB까지)
+const sealed = {
+  KEY: 'homeTrend.sealed',
+  read() { try { const v = JSON.parse(localStorage.getItem(this.KEY)); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch (_) { return {}; } },
+  write(v) { try { if (Object.keys(v).length) localStorage.setItem(this.KEY, JSON.stringify(v)); else localStorage.removeItem(this.KEY); } catch (_) { /* 저장 불가 */ } },
+  get(id) { return this.read()[id] || null; },
+  set(id, box, quiet) { const v = this.read(); if (box) v[id] = box; else delete v[id]; this.write(v); if (!quiet) sync.schedule(); },
+};
+const isSealedBox = (b) => !!b && typeof b === 'object' && typeof b.ct === 'string' && typeof b.salt === 'string';
 const syncSame = (a, b) => JSON.stringify(a ?? null, Object.keys(a ?? {}).sort()) === JSON.stringify(b ?? null, Object.keys(b ?? {}).sort());
 const fmtCode = (c) => c.replace(/(.{5})(?=.)/g, '$1-');
+const SEALED_NAMES = { profile: '내 조건 (암호화)', weights: '점수 가중치 (암호화)', memo: '임장 메모 (암호화)' };
 const sync = {
   KEY: 'homeTrend.sync', HELD: 'homeTrend.syncHeld',
   timer: 0, busy: null, again: false, lastRun: 0, status: '', notice: '',
@@ -387,6 +400,7 @@ const sync = {
       m.set(`w:${w.code}:${w.key}`, v);
     }
     for (const c of regionLikes.list()) if (/^\d{5}$/.test(c)) m.set(`r:${c}`, {});
+    for (const [id, box] of Object.entries(sealed.read())) if (id.startsWith('x:') && isSealedBox(box)) m.set(id, box);
     return m;
   },
   // 동기화 항목 → 브라우저 목록. 기존 순서를 지키고 새 항목은 뒤에 붙인다. 새로 받은 단지는 지금 빌드부터 새 거래를 센다
@@ -399,11 +413,18 @@ const sync = {
       if (!items.has(id)) continue;
       const [kind, code, ...rest] = id.split(':');
       if (kind === 'r') likes.push(code);
-      else list.push({ code, key: rest.join(':'), ...items.get(id), checked: old.get(id)?.checked ?? no });
+      else if (kind === 'w') list.push({ code, key: rest.join(':'), ...items.get(id), checked: old.get(id)?.checked ?? no });
     }
     watch.save(list, true);
     regionLikes.save(likes, true);
+    // 암호문 항목: 바뀐 것만 쓰고 알린다(받은 상자를 열어 내 조건에 반영하는 건 onSealed)
+    const before = sealed.read();
+    const after = Object.fromEntries([...items].filter(([id, v]) => id.startsWith('x:') && isSealedBox(v)));
+    const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((id) => !syncSame(before[id], after[id]));
+    if (changed.length) { sealed.write(after); this.onSealed?.(changed); }
   },
+  onSealed: null, // (바뀐 암호문 항목 id 목록) → 내 조건 화면이 받은 상자를 연다
+  onConnected: null, // 코드를 만들거나 연결한 뒤 → 비밀번호가 있고 서버에 내 조건이 없으면 암호화해 올린다
   serverItems(items) { return new Map(Object.entries(items || {}).filter(([, it]) => !it.d).map(([id, it]) => [id, it.v])); },
   pending(c, local = this.local()) {
     const out = [];
@@ -444,7 +465,15 @@ const sync = {
     const sent = this.local();
     const all = this.pending(c, sent);
     // 변경이 많으면 나눠 보낸다. 삭제를 먼저 보내 중간 상태에서도 서버 항목 수 상한을 넘지 않게 한다
-    const changes = [...all.filter((x) => !x.v), ...all.filter((x) => x.v)].slice(0, SYNC_BATCH);
+    // 본문 크기도 나눠 본다(암호문 항목은 하나가 커서 개수만으로는 64KB를 넘을 수 있다)
+    const changes = [];
+    let bytes = 0;
+    for (const x of [...all.filter((y) => !y.v), ...all.filter((y) => y.v)]) {
+      const n = JSON.stringify(x).length;
+      if (changes.length >= SYNC_BATCH || (changes.length && bytes + n > SYNC_BYTES)) break;
+      changes.push(x);
+      bytes += n;
+    }
     this.lastRun = Date.now();
     this.setStatus('syncing');
     let j;
@@ -498,7 +527,7 @@ const sync = {
     const local = this.local();
     const named = changes.map(({ id, v }) => {
       const s = c?.snap?.[id];
-      return { id, v, name: id.startsWith('r:') ? regionOf(id.slice(2))?.name || id.slice(2) : (v || local.get(id) || (s && s.v))?.name || id.split(':').slice(2).join(':') };
+      return { id, v, name: id.startsWith('r:') ? regionOf(id.slice(2))?.name || id.slice(2) : id.startsWith('x:') ? SEALED_NAMES[id.split(':')[1]] || id : (v || local.get(id) || (s && s.v))?.name || id.split(':').slice(2).join(':') };
     });
     // 같은 항목이 이미 기다리고 있으면 새 변경으로 바꾼다
     const prev = (this.held()?.changes || []).filter((x) => !named.some((n) => n.id === x.id));
@@ -521,6 +550,7 @@ const sync = {
     this.write(this.KEY, { code: j.code, rev: j.rev, snap: j.items, at: Date.now() });
     this.write(this.HELD, null);
     metrics.track('sync', { k: 'create' });
+    this.onConnected?.();
   },
   // 다른 기기의 코드에 연결: 서버 목록을 받고, 이 기기에만 있거나 값이 다른 항목은 합칠지 묻는다
   async link(input) {
@@ -540,6 +570,7 @@ const sync = {
     this.setLocal(server);
     this.notice = '';
     metrics.track('sync', { k: 'link' });
+    this.onConnected?.();
   },
   async rotate() {
     const c = this.conf();
@@ -556,10 +587,12 @@ const sync = {
   },
   // 이 기기만 연결 해제 (서버 목록과 다른 기기는 그대로)
   unlink() { this.drop(''); metrics.track('sync', { k: 'unlink' }); },
+  // 연결을 끊으면 서버에서 받은 암호문도 지운다(내 조건 평문은 이 브라우저에 그대로)
   drop(notice) {
     clearTimeout(this.timer);
     this.write(this.KEY, null);
     this.write(this.HELD, null);
+    sealed.write({});
     this.notice = notice;
     this.setStatus('');
   },
@@ -2483,7 +2516,7 @@ async function viewApt(code, key, id) {
 }
 
 // ---------- 개인정보처리방침 ----------
-const PRIVACY_UPDATED = '2026-11-23';
+const PRIVACY_UPDATED = '2026-12-10';
 function viewPrivacy() {
   const on = metrics.available();
   app.innerHTML = `<article class="card prose">
@@ -2496,7 +2529,8 @@ function viewPrivacy() {
     <ul>
       <li>관심단지(★)와 관심 평형, 좋아요한 지역(♥) — 동기화 코드를 만들거나 연결하지 않으면 서버로 보내지 않아요(아래).</li>
       <li>테마, 화면 설정(매매/전세 보기, 첫 방문 안내를 닫았는지 포함), 관심단지별 마지막 확인 시점 — 서버로 보내지 않아요.</li>
-      <li>'내 조건' 화면에 넣은 재무 정보(현금·보증금·소득·기존 대출·주택 수·가구 정보·희망 대출 조건) — 서버로 보내지 않고, 측정·동기화 코드에도 넣지 않아요. 그 화면을 썼는지도 측정하지 않아요. '모두 지우기'나 브라우저 사이트 데이터 삭제로 지워요.</li>
+      <li>'내 조건' 화면에 넣은 재무 정보(현금·보증금·소득·기존 대출·주택 수·가구 정보·희망 대출 조건) — 평문은 서버로 보내지 않고 측정에도 넣지 않아요. 그 화면을 썼는지도 측정하지 않아요. '다른 기기와 맞추기'를 켰을 때만 암호화한 값을 보내요(아래). '모두 지우기'나 브라우저 사이트 데이터 삭제로 지워요.</li>
+      <li>'다른 기기와 맞추기'의 암호화 키 — 비밀번호로 만든 키를 꺼낼 수 없는 형태로 이 브라우저(IndexedDB)에 둬요. 비밀번호 자체는 저장하지 않아요. '이 기기에서 잊기'로 지워요.</li>
       <li>무작위 기기 ID와 첫 방문 시각 — 측정에 써요(아래).</li>
     </ul>
 
@@ -2504,6 +2538,7 @@ function viewPrivacy() {
     <p>관심단지 화면에서 동기화 코드를 만들거나 다른 기기의 코드로 연결한 경우에만 저장해요.</p>
     <ul>
       <li><b>관심 목록</b>: 관심단지(단지 이름·지번·지역, 관심 평형, 단지 화면 조회 기간)와 좋아요한 지역, 항목별 변경 순번, 지운 항목의 삭제 표시(90일 보관 뒤 삭제), 만든·고친 시각.</li>
+      <li><b>암호화한 내 조건</b>: '내 조건' 화면에서 비밀번호를 정한 경우에만, 이 브라우저에서 비밀번호로 암호화(PBKDF2-SHA256 60만 회 + AES-GCM 256)한 값과 키를 만드는 데 쓴 무작위 값(salt)·반복 횟수를 저장해요. 비밀번호와 암호화하기 전 값은 보내지 않아서 서버·운영자·코드를 아는 사람은 내용을 볼 수 없어요. 비밀번호를 잊으면 서버의 값은 누구도 열 수 없어요.</li>
       <li><b>동기화 코드</b>: 무작위로 만든 128비트 값이에요. 서버에는 코드 원문이 아니라 해시(SHA-256)만 저장하고, 코드는 주소가 아닌 요청 본문으로만 받아요. 측정용 기기 ID와 연결하지 않아요.</li>
       <li>코드나 링크를 아는 사람은 누구나 목록을 보고 고칠 수 있어요. 공유에 주의하고, 알려졌다면 재발급하세요. 재발급하면 이전 코드는 바로 무효가 돼요.</li>
       <li><b>보관과 삭제</b>: 1년간 어느 기기에서도 열지 않으면 코드와 목록을 자동으로 지워요. 관심단지 화면의 '코드 관리 → 서버에서 삭제'로 바로 지울 수도 있어요.</li>
@@ -2791,6 +2826,7 @@ const HELD_TEXT = {
   conflict: '다른 기기에서 먼저 바뀐 항목이 있어 서버 값을 보여 주고 있어요. 이 기기에서 한 변경을 다시 적용할까요?',
   stale: '이 기기는 오래 동기화하지 않아 서버 목록을 먼저 받았어요. 그동안 이 기기에서만 한 변경을 적용할까요?',
   link: '이 기기에 있던 목록 중 동기화 목록에 없거나 다른 항목이에요. 동기화 목록에 합칠까요?',
+  vault: '이 기기에 입력해 둔 내 조건이 다른 기기에서 저장한 값과 달라요. 지금은 다른 기기 값을 보여 주고 있어요. 이 기기 값으로 바꿀까요?',
 };
 function renderHeld() {
   const el = document.getElementById('syncHeld');
@@ -2800,16 +2836,39 @@ function renderHeld() {
   const local = sync.local();
   const line = (x) => {
     const act = !x.v ? '삭제' : !local.has(x.id) ? '추가' : x.v.area && x.v.area !== local.get(x.id).area ? `관심 평형 ${fmtArea(x.v.area)}${isPy() ? '으로' : '로'} 변경` : '변경';
-    return `<li>${x.id.startsWith('r:') ? '♥' : '★'} ${esc(x.name)} — ${act}</li>`;
+    return `<li>${x.id.startsWith('r:') ? '♥' : x.id.startsWith('x:') ? '🔒' : '★'} ${esc(x.name)} — ${act}</li>`;
   };
-  const [yes, no] = h.reason === 'link' ? ['합치기', '합치지 않기'] : ['다시 적용', '서버 값 유지'];
+  const [yes, no] = h.reason === 'link' ? ['합치기', '합치지 않기'] : h.reason === 'vault' ? ['이 기기 값으로 바꾸기', '다른 기기 값 유지'] : ['다시 적용', '서버 값 유지'];
   el.innerHTML = `<section class="card sync-held">
     <p style="margin:0"><b>${HELD_TEXT[h.reason] || HELD_TEXT.conflict}</b></p>
     <ul class="changes">${h.changes.slice(0, 8).map(line).join('')}${h.changes.length > 8 ? `<li class="muted">외 ${h.changes.length - 8}건</li>` : ''}</ul>
+    <div class="pf-compare" id="heldCompare"></div>
     <div class="row sync-row"><button type="button" class="btn" data-held="apply">${yes}</button><button type="button" class="btn" data-held="discard">${no}</button></div>
   </section>`;
   el.querySelector('[data-held="apply"]').addEventListener('click', () => { sync.applyHeld(); route(); });
   el.querySelector('[data-held="discard"]').addEventListener('click', () => { sync.discardHeld(); renderHeld(); });
+  compareHeldProfile(h);
+}
+// 기다리는 변경에 내 조건이 있으면 두 값을 열어 나란히 보여 준다 (서버는 볼 수 없어 이 브라우저에서 연다)
+async function compareHeldProfile(h) {
+  const x = h.changes.find((c) => c.id === VAULT_ID);
+  const box = document.getElementById('heldCompare');
+  if (!x || !box) return;
+  await profileVault.load();
+  const V = profileVault;
+  let mine = null;
+  try { mine = x.v && V.fits(x.v) ? window.Profile.normalize(await window.Vault.open(V.key.key, VAULT_ID, x.v)) : null; } catch (_) { /* 열 수 없음 */ }
+  const now = profileStore.get();
+  const col = (title, p) => {
+    if (!p) return `<div><b>${title}</b><p class="muted">비밀번호를 넣어야 볼 수 있어요.</p></div>`;
+    const s = window.Profile.summary(p);
+    return `<div><b>${title}</b><ul>
+      <li>저장 ${fmtLocalTime(p.updated)}</li>
+      <li>쓸 수 있는 자금 ${s.funds == null ? '–' : fmtEok(s.funds)}</li>
+      <li>심사 소득 ${s.income == null ? '–' : fmtEok(s.income)}</li>
+      <li>기존 대출 ${s.debt ? fmtEok(s.debt) : '없음'} · 주택 ${p.homes ?? '–'}채</li></ul></div>`;
+  };
+  box.innerHTML = `${col(h.reason === 'vault' ? '이 기기에서 입력한 값' : '이 기기에서 한 변경', mine)}${col('지금 보이는 값 (다른 기기)', now)}`;
 }
 
 async function viewWatch(id) {
@@ -3002,13 +3061,147 @@ function compareChart(items) {
   }));
 }
 
-// 내 재무 프로필 (로드맵 22번). 이 기기 브라우저에만 저장하고 서버·측정으로 보내지 않는다
+// 내 재무 프로필 (로드맵 22번). 평문은 이 기기 브라우저에만 저장한다. 서버에는 비밀번호로 암호화한 상자만 보낸다(profileVault). 측정에는 보내지 않는다
 const PROFILE_KEY = 'homeTrend.profile';
+// 저장 시각(ISO, UTC) → 이 기기 시간대의 26.12.10 09:05
+const fmtLocalTime = (iso) => {
+  const t = new Date(iso || NaN);
+  if (Number.isNaN(+t)) return '–';
+  const z = (n) => String(n).padStart(2, '0');
+  return `${String(t.getFullYear()).slice(2)}.${z(t.getMonth() + 1)}.${z(t.getDate())} ${z(t.getHours())}:${z(t.getMinutes())}`;
+};
+const pfSame = (a, b) => JSON.stringify({ ...window.Profile.normalize(a), updated: null }) === JSON.stringify({ ...window.Profile.normalize(b), updated: null });
 const profileStore = {
   get() { try { return window.Profile.normalize(JSON.parse(localStorage.getItem(PROFILE_KEY))); } catch (_) { return window.Profile.normalize(null); } },
-  set(p) { try { localStorage.setItem(PROFILE_KEY, JSON.stringify({ ...window.Profile.normalize(p), updated: new Date().toISOString() })); return true; } catch (_) { return false; } },
-  clear() { try { localStorage.removeItem(PROFILE_KEY); } catch (_) { /* 저장 불가 */ } },
+  // 입력이 실제로 바뀌었을 때만 저장 시각을 바꾸고 암호화해 보낸다
+  set(p) {
+    if (pfSame(p, this.get()) && localStorage.getItem(PROFILE_KEY)) return true;
+    try { localStorage.setItem(PROFILE_KEY, JSON.stringify({ ...window.Profile.normalize(p), updated: new Date().toISOString() })); } catch (_) { return false; }
+    profileVault.seal();
+    return true;
+  },
+  // 다른 기기에서 받은 값: 저장 시각을 그대로 두고, 다시 암호화하지 않는다
+  put(p) { try { localStorage.setItem(PROFILE_KEY, JSON.stringify(window.Profile.normalize(p))); return true; } catch (_) { return false; } },
+  clear() { try { localStorage.removeItem(PROFILE_KEY); } catch (_) { /* 저장 불가 */ } profileVault.seal(); },
 };
+
+// 이 기기의 암호화 키 (IndexedDB homeTrend/keys). 키는 내보낼 수 없는 CryptoKey라 값 자체를 꺼낼 수 없다
+const keyStore = {
+  db: null,
+  open() {
+    return (this.db ||= new Promise((ok, no) => {
+      const r = indexedDB.open('homeTrend', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('keys');
+      r.onsuccess = () => ok(r.result);
+      r.onerror = () => no(r.error);
+    }).catch((e) => { this.db = null; throw e; }));
+  },
+  async run(mode, fn) {
+    const db = await this.open();
+    return new Promise((ok, no) => {
+      const tx = db.transaction('keys', mode);
+      const req = fn(tx.objectStore('keys'));
+      tx.oncomplete = () => ok(req.result);
+      tx.onerror = tx.onabort = () => no(tx.error);
+    });
+  },
+  get(k) { return this.run('readonly', (s) => s.get(k)); },
+  put(k, v) { return this.run('readwrite', (s) => s.put(v, k)); },
+  del(k) { return this.run('readwrite', (s) => s.delete(k)); },
+};
+
+// 내 조건 암호화 동기화 (로드맵 22번 2단계). 동기화 코드의 x:profile 항목에 암호문 상자만 둔다
+// - 키: 비밀번호 + 상자의 salt·반복 횟수 → PBKDF2 → AES-GCM. 기기마다 비밀번호를 한 번 넣으면 IndexedDB에 키를 둔다
+// - base: 마지막으로 서버와 맞춘(암호화해 보냈거나 받아서 연) 내 조건. 받은 값과 지금 값이 다르고 지금 값이 base와도 다르면
+//   이 기기에서 따로 입력한 값이라 덮어쓰지 않고 '이 기기 값으로 바꾸기'를 묻는다(sync.hold 'vault')
+// - locked: 서버 상자를 이 기기 키로 열 수 없음(비밀번호를 아직 넣지 않았거나 다른 기기에서 바꿈). 이때는 암호화해 보내지 않는다
+const VAULT_ID = 'x:profile';
+const VAULT_BASE = 'homeTrend.vaultBase';
+const profileVault = {
+  key: null, // { key: CryptoKey, salt, it }
+  memoryOnly: false, // IndexedDB에 둘 수 없어 이번 방문에만 기억
+  loading: null,
+  chain: Promise.resolve(),
+  error: '',
+  load() {
+    return (this.loading ||= (async () => {
+      try { const r = await keyStore.get('vault'); if (r?.key && r.salt && r.it) this.key = r; } catch (_) { /* IndexedDB 없음 */ }
+    })());
+  },
+  box() { return sealed.get(VAULT_ID); },
+  fits(box) { return !!this.key && !!box && box.salt === this.key.salt && box.it === this.key.it; },
+  locked() { const b = this.box(); return !!b && !this.fits(b); },
+  base() { try { return JSON.parse(localStorage.getItem(VAULT_BASE)); } catch (_) { return null; } },
+  setBase(p) { try { if (p) localStorage.setItem(VAULT_BASE, JSON.stringify(p)); else localStorage.removeItem(VAULT_BASE); } catch (_) { /* 저장 불가 */ } },
+  emit() { document.dispatchEvent(new Event('ht:vault')); },
+  async remember(k) {
+    this.key = k;
+    this.memoryOnly = false;
+    try { await keyStore.put('vault', k); } catch (_) { this.memoryOnly = true; }
+  },
+  // 지금 내 조건을 암호화해 보낸다. 연결돼 있고 키가 서버 상자와 맞을 때(또는 서버에 상자가 없을 때)만
+  seal() {
+    this.chain = this.chain.then(async () => {
+      await this.load();
+      if (!sync.conf() || !this.key || this.locked()) return;
+      const p = profileStore.get();
+      const box = this.box();
+      if (box && pfSame(p, this.base())) return; // 보낸 값과 같다 (새 IV로 다시 만들면 괜히 바뀐 것처럼 보인다)
+      sealed.set(VAULT_ID, await window.Vault.seal(this.key.key, this.key, VAULT_ID, p));
+      this.setBase(p);
+    }).catch((e) => { this.error = e.message; this.emit(); });
+    return this.chain;
+  },
+  // 서버에서 받은 상자를 연다
+  absorb() {
+    this.chain = this.chain.then(async () => {
+      await this.load();
+      const box = this.box();
+      if (!box) return;
+      if (!this.fits(box)) return this.emit(); // 비밀번호가 필요하다
+      let got;
+      try { got = window.Profile.normalize(await window.Vault.open(this.key.key, VAULT_ID, box)); } catch (_) { this.key = null; return this.emit(); }
+      const mine = profileStore.get();
+      const base = this.base();
+      if (!pfSame(got, mine)) {
+        // 이 기기에서 따로 입력한 값: 다른 기기 값을 보여 주고, 이 기기 값으로 바꿀지 묻는다
+        if (!window.Profile.isEmpty(mine) && !pfSame(mine, base)) sync.hold('vault', [{ id: VAULT_ID, v: await window.Vault.seal(this.key.key, this.key, VAULT_ID, mine) }], sync.conf());
+        profileStore.put(got);
+        if (location.hash.startsWith('#/me')) route();
+      }
+      this.setBase(got);
+      this.emit();
+    }).catch((e) => { this.error = e.message; this.emit(); });
+    return this.chain;
+  },
+  // 처음 정하기·바꾸기: 새 salt로 키를 만들고 지금 내 조건으로 서버 상자를 바꾼다(다른 기기는 새 비밀번호를 넣어야 한다)
+  async setPassword(pw) {
+    const salt = window.Vault.newSalt();
+    const it = window.Vault.ITER;
+    await this.remember({ key: await window.Vault.deriveKey(pw, salt, it), salt, it });
+    const p = profileStore.get();
+    sealed.set(VAULT_ID, await window.Vault.seal(this.key.key, this.key, VAULT_ID, p));
+    this.setBase(p);
+    this.emit();
+  },
+  // 다른 기기에서 정한 비밀번호 넣기: 서버 상자가 열리면 키를 기억하고 값을 받는다
+  async unlock(pw) {
+    const box = this.box();
+    if (!box) throw new Error('받은 암호문이 없어요');
+    const key = await window.Vault.deriveKey(pw, box.salt, box.it);
+    try { await window.Vault.open(key, VAULT_ID, box); } catch (_) { throw new Error('비밀번호가 맞지 않아요'); }
+    await this.remember({ key, salt: box.salt, it: box.it });
+    await this.absorb();
+  },
+  async forget() {
+    this.key = null;
+    try { await keyStore.del('vault'); } catch (_) { /* IndexedDB 없음 */ }
+    this.setBase(null);
+    this.emit();
+  },
+};
+sync.onSealed = (ids) => { if (ids.includes(VAULT_ID)) profileVault.absorb(); };
+sync.onConnected = () => profileVault.seal();
 const pfMoney = (name, label, v, hint = '') => `<label class="pf-field"><span>${label}${hint ? ` ${tip(hint)}` : ''}</span>
   <span class="pf-input"><input type="text" inputmode="numeric" name="${name}" value="${esc(v ?? '')}" placeholder="0" autocomplete="off"><em>만원</em></span>
   <small class="muted" data-eok="${name}">${window.Profile.normalize({ cash: v }).cash ? fmtEok(window.Profile.normalize({ cash: v }).cash) : ''}</small></label>`;
@@ -3062,10 +3255,11 @@ async function viewProfile([preCode, prePrice, preArea] = []) {
       ${kpi('소득 대비 기존 상환', s.debtRatio == null ? '–' : fmtPct(s.debtRatio), '규제 DSR과 산정 방식이 다를 수 있어요')}
     </div>
     ${s.notes.length ? `<ul class="pf-notes">${s.notes.map((n) => `<li class="${n.level}">${esc(n.text)}</li>`).join('')}</ul>` : ''}
-    <p class="muted" style="font-size:12px;margin:8px 0 0">아래 '집값으로 계산'이 이 값을 써요.${p.updated ? ` · 마지막 저장 ${fmtDate(p.updated.slice(0, 10))}` : ''}</p>`;
+    <p class="muted" style="font-size:12px;margin:8px 0 0">아래 '집값으로 계산'이 이 값을 써요.${p.updated ? ` · 마지막 저장 ${fmtLocalTime(p.updated)}` : ''}</p>`;
   };
   app.innerHTML = `<div class="row"><h1>내 조건</h1><span class="spacer"></span><button type="button" class="btn" id="pfClear">모두 지우기</button></div>
-    <p class="pf-private">이 값은 <b>이 기기의 브라우저에만</b> 저장해요. 서버로 보내지 않고, 측정·공유 링크·동기화 코드에도 넣지 않아요. 다른 기기와 맞추는 기능은 비밀번호로 암호화하는 방식으로 따로 만들 예정이에요.</p>
+    <p class="pf-private">이 값은 <b>이 기기의 브라우저에</b> 저장해요. 측정·공유 링크에는 넣지 않아요. 다른 기기와 맞추기를 켜면 이 브라우저에서 비밀번호로 암호화한 값만 서버로 보내요.</p>
+    ${sync.available() ? '<div id="syncHeld"></div><section class="card pf-vault" id="pfVault"></section>' : ''}
     <section class="card" id="pfSummary">${summaryHtml()}</section>
     <section class="card pf-calc" id="pfCalc"></section>
     <form id="pfForm" autocomplete="off">${form()}</form>`;
@@ -3118,12 +3312,74 @@ async function viewProfile([preCode, prePrice, preArea] = []) {
     save(raw);
     formEl.innerHTML = form();
   });
+  renderVault();
+  renderHeld();
   app.querySelector('#pfClear').onclick = () => {
-    if (!confirm('이 기기에 저장한 내 조건을 모두 지울까요?')) return;
+    if (!confirm(profileVault.key && sync.conf() ? '내 조건을 모두 지울까요? 암호화 동기화가 켜져 있어 다른 기기에서도 지워져요.' : '이 기기에 저장한 내 조건을 모두 지울까요?')) return;
     profileStore.clear();
     viewProfile();
   };
 }
+
+// 다른 기기와 맞추기 (로드맵 22번 2단계) 카드
+function renderVault(msg = '') {
+  const el = document.getElementById('pfVault');
+  if (!el) return;
+  const V = profileVault;
+  const pwForm = (id, label, confirm) => `<form class="row sync-row pf-pw" id="${id}">
+      <input type="password" name="pw" placeholder="비밀번호 (${window.Vault.MIN_PASSWORD}자 이상)" autocomplete="${confirm ? 'new-password' : 'current-password'}" aria-label="비밀번호" required minlength="${window.Vault.MIN_PASSWORD}">
+      ${confirm ? '<input type="password" name="pw2" placeholder="비밀번호 확인" autocomplete="new-password" aria-label="비밀번호 확인" required>' : ''}
+      <button class="btn">${label}</button></form>`;
+  const LOSS = '<p class="sync-warn">비밀번호는 서버로 보내지 않아 운영자도 찾아 줄 수 없어요. 잊으면 서버의 암호문은 열 수 없고, 각 기기에 저장된 값만 남아요. 그때는 한 기기에서 새 비밀번호를 정하면 그 기기 값으로 다시 맞춰요.</p>';
+  let body;
+  if (!sync.conf()) {
+    body = '<p class="muted" style="margin:0">먼저 <a href="#/watch">관심단지</a> 화면에서 동기화 코드를 만들거나 다른 기기의 코드로 연결하세요. 연결하면 여기서 비밀번호를 정해 내 조건도 맞출 수 있어요.</p>';
+  } else if (!V.loading) {
+    V.load().then(() => renderVault(msg));
+    body = '<p class="muted" style="margin:0">확인하는 중…</p>';
+  } else if (V.locked()) {
+    body = `<p style="margin:0">${V.key ? '다른 기기에서 비밀번호를 바꿨어요. 새 비밀번호를 넣어 주세요.' : '다른 기기에서 암호화해 둔 내 조건이 있어요. 그 기기에서 정한 비밀번호를 넣으면 이 기기로 받아요.'}</p>
+      ${pwForm('pfUnlock', '불러오기')}
+      <details class="pf-reset"><summary>비밀번호를 잊었어요</summary>
+        <p class="muted">새 비밀번호를 정하면 <b>이 기기의 내 조건</b>으로 서버 값을 바꿔요. 다른 기기는 새 비밀번호를 넣어야 하고, 서버에 있던 값은 사라져요.</p>
+        ${pwForm('pfReset', '새 비밀번호로 덮어쓰기', true)}</details>`;
+  } else if (V.key) {
+    body = `<p style="margin:0">켜져 있어요. 내 조건을 고치면 이 브라우저에서 암호화해 다른 기기와 맞춰요.${V.memoryOnly ? ' 이 브라우저는 키를 저장할 수 없어 이번 방문에만 기억해요.' : ''}</p>
+      <div class="row sync-row"><button type="button" class="btn" data-vault="change">비밀번호 바꾸기</button><button type="button" class="btn" data-vault="forget">이 기기에서 잊기</button></div>
+      <p class="muted" style="font-size:12px;margin:0">이 기기에서 잊으면 다시 비밀번호를 넣을 때까지 이 기기의 변경은 보내지 않아요. 입력한 값은 이 브라우저에 남아요.</p>
+      <div id="pfChange" hidden>${pwForm('pfReset', '바꾸기', true)}<p class="muted" style="font-size:12px">바꾸면 다른 기기에서도 새 비밀번호를 한 번 넣어야 해요.</p></div>`;
+  } else {
+    body = `<p style="margin:0">비밀번호를 정하면 내 조건을 이 브라우저에서 암호화해 동기화 코드에 함께 둬요. 서버와 동기화 코드를 아는 사람은 암호문만 볼 수 있어요.</p>
+      ${pwForm('pfReset', '켜기', true)}${LOSS}`;
+  }
+  el.innerHTML = `<h2>다른 기기와 맞추기</h2>${body}<p class="muted sync-msg" role="status" id="pfVaultMsg">${esc(msg || V.error)}</p>`;
+  V.error = '';
+  const say = (t) => { const m = el.querySelector('#pfVaultMsg'); if (m) m.textContent = t; };
+  const busy = async (form, fn) => {
+    const btn = form.querySelector('button');
+    btn.disabled = true;
+    say('암호화 키를 만드는 중… (몇 초 걸려요)');
+    try { await fn(); } catch (err) { btn.disabled = false; say(err.message); }
+  };
+  el.querySelector('#pfUnlock')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    busy(e.target, async () => { await V.unlock(e.target.pw.value); renderVault('불러왔어요.'); });
+  });
+  el.querySelector('#pfReset')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const { pw, pw2 } = e.target;
+    if (pw.value.length < window.Vault.MIN_PASSWORD) return say(`비밀번호는 ${window.Vault.MIN_PASSWORD}자 이상이어야 해요.`);
+    if (pw.value !== pw2.value) return say('두 비밀번호가 달라요.');
+    if (V.locked() && !confirm('서버에 있는 내 조건을 이 기기 값으로 바꿀까요? 서버에 있던 값은 되돌릴 수 없어요.')) return;
+    busy(e.target, async () => { await V.setPassword(pw.value); renderVault('암호화해서 보냈어요. 다른 기기에서는 이 비밀번호를 한 번 넣으면 돼요.'); });
+  });
+  el.onclick = async (e) => {
+    const act = e.target.closest('[data-vault]')?.dataset.vault;
+    if (act === 'change') el.querySelector('#pfChange').hidden = false;
+    if (act === 'forget' && confirm('이 기기에서 비밀번호(암호화 키)를 잊을까요? 입력한 내 조건은 이 브라우저에 남아요.')) { await V.forget(); renderVault('이 기기에서 잊었어요.'); }
+  };
+}
+document.addEventListener('ht:vault', () => { if (document.getElementById('pfVault')) { renderVault(); renderHeld(); } });
 
 // 집값으로 계산 (로드맵 23번): 대출 가능액·필요 현금·월 부담. 입력은 이 기기 브라우저에만 둔다
 const CALC_KEY = 'homeTrend.calc';

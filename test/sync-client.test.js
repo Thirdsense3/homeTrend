@@ -23,7 +23,7 @@ function browser(fetch) {
       save(list, quiet) { localStorage.setItem('homeTrend.regionLikes', JSON.stringify(list)); if (!quiet) sync.schedule(); },
     };
     state.meta = { api: 'https://api.test', buildNo: 100 };
-    globalThis.result = { sync, watch, regionLikes, SYNC_BATCH };`, ctx);
+    globalThis.result = { sync, watch, regionLikes, sealed, SYNC_BATCH };`, ctx);
   return { ...ctx.result, storage };
 }
 
@@ -156,4 +156,59 @@ test('요청 중에 이 기기에서 바꾼 항목도 원래 기준으로 보내
   assert.equal(srv.db.get(code).items[wid(1)].v.area, '60');
   assert.equal(srv.db.get(code).items[wid(2)].v.area, '120');
   assert.deepEqual(JSON.parse(JSON.stringify(b.sync.held()?.changes.map((x) => [x.id, x.v.area]))), [[wid(2), '59']]);
+});
+
+// 암호문 항목 (로드맵 22번 2단계): 브라우저 동기화는 상자를 다른 항목처럼 맞추기만 하고, 여는 일은 onSealed에 넘긴다
+const sbox = (c) => ({ v: 1, it: 600000, salt: 'A'.repeat(22), iv: 'B'.repeat(16), ct: c.repeat(30) });
+
+test('암호문 항목: 이 기기 상자를 보내고, 다른 기기 상자를 받으면 onSealed로 알린다', async () => {
+  const srv = await server();
+  const b = browser(srv.fetch);
+  b.storage['homeTrend.profile'] = JSON.stringify({ cash: 35000 }); // 평문은 동기화 목록에 들어가지 않는다
+  b.sealed.set('x:profile', sbox('A'), true);
+  await b.sync.create();
+  const [code] = srv.db.keys();
+  assert.deepEqual(srv.db.get(code).items['x:profile'].v, sbox('A'));
+  assert.ok(!JSON.stringify(srv.db.get(code)).includes('35000'));
+  const seen = [];
+  b.sync.onSealed = (ids) => seen.push(...ids);
+  otherDevice(srv, 'x:profile', sbox('B'));
+  await b.sync.run();
+  await settle(b);
+  assert.deepEqual([...seen], ['x:profile']);
+  assert.deepEqual(JSON.parse(JSON.stringify(b.sealed.get('x:profile'))), sbox('B'));
+  assert.equal(b.sync.pending(b.sync.conf()).length, 0);
+});
+
+test('암호문 항목: 같은 상자를 두 기기가 바꾸면 충돌로 확인을 받고, 연결을 끊으면 받은 상자를 지운다', async () => {
+  const srv = await server();
+  const b = browser(srv.fetch);
+  b.sealed.set('x:profile', sbox('A'), true);
+  await b.sync.create();
+  otherDevice(srv, 'x:profile', sbox('B'));
+  b.sealed.set('x:profile', sbox('C'));
+  await b.sync.run();
+  await settle(b);
+  assert.equal(b.sync.held()?.reason, 'conflict');
+  assert.equal(b.sync.held().changes[0].name, '내 조건 (암호화)');
+  assert.deepEqual(JSON.parse(JSON.stringify(b.sealed.get('x:profile'))), sbox('B')); // 서버 값을 보여 준다
+  b.sync.applyHeld();
+  await settle(b);
+  const [code] = srv.db.keys();
+  assert.deepEqual(srv.db.get(code).items['x:profile'].v, sbox('C'));
+  b.sync.unlink();
+  assert.equal(b.sealed.get('x:profile'), null);
+});
+
+test('본문 크기로도 나눠 보낸다', async () => {
+  const srv = await server();
+  const b = browser(srv.fetch);
+  await b.sync.create();
+  const big = (c) => ({ ...sbox(c), ct: c.repeat(16 * 1024) });
+  for (const c of 'ABCDE') b.sealed.set(`x:memo:11110:단지${c}`, big(c), true);
+  srv.sizes.length = 0;
+  await b.sync.run();
+  await settle(b);
+  assert.ok(srv.sizes.length >= 2, `요청별 변경 수 ${srv.sizes}`);
+  assert.equal(b.sync.pending(b.sync.conf()).length, 0);
 });
