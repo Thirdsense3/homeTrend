@@ -8,10 +8,13 @@ const an = require('../lib/analyze');
 
 const source = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8');
 
-function browser(fetch) {
+// 내 조건 암호화 동기화 (profileStore·profileVault)는 app.js 뒤쪽에 있어 그 부분만 잘라 붙인다. IndexedDB는 없어 키는 메모리에만 둔다
+const profileSource = source.slice(source.indexOf('// 내 재무 프로필 (로드맵 22번)'), source.indexOf('const pfMoney'));
+
+function browser(fetch, { Vault = require('../lib/vault') } = {}) {
   const storage = {};
   const ctx = {
-    window: { Analyze: an }, console, setTimeout, clearTimeout, fetch,
+    window: { Analyze: an, Profile: require('../lib/profile'), Vault }, console, setTimeout, clearTimeout, fetch,
     document: { getElementById: () => null, addEventListener: () => {}, dispatchEvent: () => {} },
     localStorage: { getItem: (k) => storage[k] ?? null, setItem: (k, v) => { storage[k] = String(v); }, removeItem: (k) => { delete storage[k]; } },
     location: { hash: '#/' }, route: () => {}, regionOf: () => null, Event: class { constructor(t) { this.type = t; } },
@@ -22,8 +25,9 @@ function browser(fetch) {
       list() { try { const v = JSON.parse(localStorage.getItem('homeTrend.regionLikes')); return Array.isArray(v) ? v : []; } catch (_) { return []; } },
       save(list, quiet) { localStorage.setItem('homeTrend.regionLikes', JSON.stringify(list)); if (!quiet) sync.schedule(); },
     };
+    ${profileSource}
     state.meta = { api: 'https://api.test', buildNo: 100 };
-    globalThis.result = { sync, watch, regionLikes, sealed, SYNC_BATCH };`, ctx);
+    globalThis.result = { sync, watch, regionLikes, sealed, profileStore, profileVault, SYNC_BATCH };`, ctx);
   return { ...ctx.result, storage };
 }
 
@@ -211,4 +215,104 @@ test('본문 크기로도 나눠 보낸다', async () => {
   await settle(b);
   assert.ok(srv.sizes.length >= 2, `요청별 변경 수 ${srv.sizes}`);
   assert.equal(b.sync.pending(b.sync.conf()).length, 0);
+});
+
+// 리뷰 #71: 암호화가 끝나기 전에 다른 기기 상자를 받는 경우, 연결 해제 뒤 모두 지우기
+const V = require('../lib/vault');
+const plain = (x) => JSON.parse(JSON.stringify(x));
+// 같은 비밀번호로 연결한 두 기기 중 이 기기(b). seal을 멈춰 둘 수 있다
+async function vaultDevice() {
+  const srv = await server();
+  let gate = null;
+  const Vault = { ...V, seal: async (...a) => { if (gate) await gate(); return V.seal(...a); } };
+  const b = browser(srv.fetch, { Vault });
+  const salt = V.newSalt();
+  const k = { key: await V.deriveKey('correct horse', salt, V.ITER), salt, it: V.ITER };
+  b.profileVault.key = k;
+  b.profileStore.set({ cash: 100 }); // 연결 전이라 암호화하지 않는다
+  await b.sync.create(); // onConnected → 암호화한다
+  await b.profileVault.chain;
+  await b.sync.run(); // 1.5초 모으기를 기다리지 않고 바로 보낸다
+  await settle(b);
+  const pause = () => {
+    let entered, release;
+    const inside = new Promise((ok) => { entered = ok; });
+    gate = () => { gate = null; entered(); return new Promise((ok) => { release = ok; }); };
+    return { inside, release: () => release() };
+  };
+  const serverProfile = async () => {
+    const [code] = srv.db.keys();
+    const it = srv.db.get(code).items['x:profile'];
+    return it && !it.d ? V.open(k.key, 'x:profile', it.v) : null;
+  };
+  const sealFor = (p) => V.seal(k.key, k, 'x:profile', p);
+  return { srv, b, k, pause, serverProfile, sealFor };
+}
+
+test('암호화하는 동안 다른 기기의 내 조건을 받으면 덮어쓰지 않고 충돌로 보류한다', async () => {
+  const { srv, b, pause, serverProfile, sealFor } = await vaultDevice();
+  assert.equal((await serverProfile()).cash, 100);
+  const p = pause();
+  b.profileStore.set({ cash: 200 }); // 리비전 1을 보고 고침. 암호화가 끝나기 전에 멈춘다
+  await p.inside;
+  otherDevice(srv, 'x:profile', await sealFor({ cash: 300 })); // 다른 기기가 리비전 2로 바꿈
+  await b.sync.run(); // 받음 → 상자 교체, absorb가 대기열에 들어감
+  await settle(b);
+  p.release();
+  await b.profileVault.chain;
+  await settle(b);
+  assert.equal((await serverProfile()).cash, 300); // 서버의 다른 기기 값은 그대로
+  assert.equal(b.profileStore.get().cash, 300); // 받은 값을 보여 준다
+  assert.equal(b.sync.pending(b.sync.conf()).length, 0); // 확인 없이 보낼 변경이 없다
+  const held = b.sync.held();
+  assert.equal(held?.reason, 'conflict');
+  assert.deepEqual(plain(held.changes.map((c) => c.id)), ['x:profile']);
+  assert.equal((await V.open(b.profileVault.key.key, 'x:profile', plain(held.changes[0].v))).cash, 200);
+  // 다시 적용하면 지금 서버 리비전으로 보내 이 기기 값이 된다
+  b.sync.applyHeld();
+  await b.profileVault.chain;
+  await settle(b);
+  assert.equal((await serverProfile()).cash, 200);
+  assert.equal(b.profileStore.get().cash, 200);
+});
+
+test('이 기기가 보낸 상자가 받아들여지는 동안 또 고쳐도 충돌로 보지 않는다', async () => {
+  const { b, pause, serverProfile } = await vaultDevice();
+  b.profileStore.set({ cash: 200 });
+  await b.profileVault.chain;
+  const p = pause();
+  b.profileStore.set({ cash: 250 });
+  await p.inside;
+  await b.sync.run(); // 200 상자를 보냄 → 리비전만 오르고 상자는 그대로
+  await settle(b);
+  p.release();
+  await b.profileVault.chain;
+  await settle(b);
+  await b.sync.run();
+  await settle(b);
+  assert.equal(b.sync.held(), null);
+  assert.equal((await serverProfile()).cash, 250);
+});
+
+test('모두 지우기: 연결을 끊은 뒤에도 마지막으로 맞춘 사본까지 지운다', async () => {
+  const { b } = await vaultDevice();
+  assert.ok(b.storage['homeTrend.vaultBase']?.includes('100'));
+  b.sync.unlink();
+  b.profileStore.clear();
+  await b.profileVault.chain;
+  assert.equal(b.storage['homeTrend.profile'], undefined);
+  assert.equal(b.storage['homeTrend.vaultBase'], undefined);
+  assert.ok(!JSON.stringify(b.storage).includes('100'), JSON.stringify(b.storage));
+});
+
+test('모두 지우기: 동기화가 켜져 있으면 빈 내 조건을 다른 기기에도 보낸다', async () => {
+  const { b, serverProfile } = await vaultDevice();
+  b.profileStore.clear();
+  await b.profileVault.chain;
+  await b.sync.run();
+  await settle(b);
+  const got = await serverProfile();
+  assert.equal(got.cash, null);
+  assert.ok(require('../lib/profile').isEmpty(got));
+  assert.ok(!(b.storage['homeTrend.vaultBase'] || '').includes('100'));
 });

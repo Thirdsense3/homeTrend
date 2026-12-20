@@ -3082,7 +3082,8 @@ const profileStore = {
   },
   // 다른 기기에서 받은 값: 저장 시각을 그대로 두고, 다시 암호화하지 않는다
   put(p) { try { localStorage.setItem(PROFILE_KEY, JSON.stringify(window.Profile.normalize(p))); return true; } catch (_) { return false; } },
-  clear() { try { localStorage.removeItem(PROFILE_KEY); } catch (_) { /* 저장 불가 */ } profileVault.seal(); },
+  // 마지막으로 맞춘 사본(vaultBase)도 연결·잠금 상태와 관계없이 지운다. 동기화가 켜져 있으면 빈 내 조건을 암호화해 다른 기기도 지운다
+  clear() { try { localStorage.removeItem(PROFILE_KEY); } catch (_) { /* 저장 불가 */ } profileVault.setBase(null); profileVault.seal(); },
 };
 
 // 이 기기의 암호화 키 (IndexedDB homeTrend/keys). 키는 내보낼 수 없는 CryptoKey라 값 자체를 꺼낼 수 없다
@@ -3145,12 +3146,26 @@ const profileVault = {
       await this.load();
       if (!sync.conf() || !this.key || this.locked()) return;
       const p = profileStore.get();
-      const box = this.box();
-      if (box && pfSame(p, this.base())) return; // 보낸 값과 같다 (새 IV로 다시 만들면 괜히 바뀐 것처럼 보인다)
-      sealed.set(VAULT_ID, await window.Vault.seal(this.key.key, this.key, VAULT_ID, p));
-      this.setBase(p);
+      const base = this.base();
+      if (this.box() && base && pfSame(p, base)) return; // 보낸 값과 같다 (새 IV로 다시 만들면 괜히 바뀐 것처럼 보인다)
+      const before = this.mark();
+      this.store(await window.Vault.seal(this.key.key, this.key, VAULT_ID, p), p, before);
     }).catch((e) => { this.error = e.message; this.emit(); });
     return this.chain;
+  },
+  // 연결 코드와 지금 상자. 리비전은 넣지 않는다(이 기기가 보낸 상자가 받아들여져도 리비전은 오른다)
+  mark() { return JSON.stringify([sync.conf()?.code || null, this.box()]); },
+  // 암호화하는 동안 다른 기기의 상자를 받았으면(before와 다름) 받은 상자를 그대로 두고 이 기기 값은 충돌로 보류한다.
+  // 그대로 쓰면 새로 받은 리비전을 기준으로 보내게 되어 서버가 충돌을 알 수 없다
+  store(next, p, before) {
+    if (this.mark() !== before) {
+      sync.hold('conflict', [{ id: VAULT_ID, v: next }], sync.conf());
+      this.emit();
+      return false;
+    }
+    sealed.set(VAULT_ID, next);
+    this.setBase(p);
+    return true;
   },
   // 서버에서 받은 상자를 연다
   absorb() {
@@ -3164,8 +3179,14 @@ const profileVault = {
       const mine = profileStore.get();
       const base = this.base();
       if (!pfSame(got, mine)) {
-        // 이 기기에서 따로 입력한 값: 다른 기기 값을 보여 주고, 이 기기 값으로 바꿀지 묻는다
-        if (!window.Profile.isEmpty(mine) && !pfSame(mine, base)) sync.hold('vault', [{ id: VAULT_ID, v: await window.Vault.seal(this.key.key, this.key, VAULT_ID, mine) }], sync.conf());
+        // 이 기기에서 따로 입력한 값(마지막으로 맞춘 값과 다름): 다른 기기 값을 보여 주고, 이 기기 값으로 바꿀지 묻는다.
+        // 이미 보류 중인 이 기기 값(충돌)이 있으면 그것을 그대로 둔다
+        const pending = sync.held()?.changes.some((c) => c.id === VAULT_ID);
+        if (!pending && !window.Profile.isEmpty(mine) && !(base && pfSame(mine, base))) {
+          const v = await window.Vault.seal(this.key.key, this.key, VAULT_ID, mine);
+          if (!pfSame(profileStore.get(), mine)) { this.absorb(); return; } // 암호화하는 동안 또 입력했다: 다시 판정
+          sync.hold('vault', [{ id: VAULT_ID, v }], sync.conf());
+        }
         profileStore.put(got);
         if (location.hash.startsWith('#/me')) route();
       }
@@ -3175,14 +3196,19 @@ const profileVault = {
     return this.chain;
   },
   // 처음 정하기·바꾸기: 새 salt로 키를 만들고 지금 내 조건으로 서버 상자를 바꾼다(다른 기기는 새 비밀번호를 넣어야 한다)
+  // 키를 만드는 동안(몇 초) 다른 기기의 상자를 받았으면 seal()처럼 충돌로 보류한다
   async setPassword(pw) {
+    const before = this.mark();
     const salt = window.Vault.newSalt();
     const it = window.Vault.ITER;
-    await this.remember({ key: await window.Vault.deriveKey(pw, salt, it), salt, it });
-    const p = profileStore.get();
-    sealed.set(VAULT_ID, await window.Vault.seal(this.key.key, this.key, VAULT_ID, p));
-    this.setBase(p);
-    this.emit();
+    const key = await window.Vault.deriveKey(pw, salt, it);
+    this.chain = this.chain.then(async () => {
+      await this.remember({ key, salt, it });
+      const p = profileStore.get();
+      this.store(await window.Vault.seal(key, this.key, VAULT_ID, p), p, before);
+      this.emit();
+    });
+    return this.chain;
   },
   // 다른 기기에서 정한 비밀번호 넣기: 서버 상자가 열리면 키를 기억하고 값을 받는다
   async unlock(pw) {
