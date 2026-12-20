@@ -17,6 +17,10 @@ export const MAX_ITEMS = 300; // 삭제 표시를 뺀 항목 수
 export const MAX_CHANGES = 300;
 export const MAX_BODY = 64 * 1024;
 export const MONTHS = [36, 60, 120, 192]; // 단지 화면 조회 기간 (public/app.js APT_MONTHS)
+// 암호문 항목 (로드맵 22번 2단계, lib/vault.js). 서버는 내용을 볼 수 없고 형식·크기만 검사한다
+export const MAX_SECRET = 16 * 1024; // 항목 하나의 암호문 글자 수 (lib/vault.js MAX_CT)
+export const MAX_SECRET_TOTAL = 192 * 1024; // 코드 하나의 암호문 합계 (DynamoDB 항목 400KB 안)
+const ITER = 600000, ITER_MAX = 5000000; // lib/vault.js와 같다
 
 export class BadRequest extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -41,7 +45,8 @@ export function normalizeCode(s) {
 export const hashCode = (code) => createHash('sha256').update(code).digest('hex');
 export const pkOf = (code) => `sync#${hashCode(code)}`;
 
-// 항목 id와 값. 관심단지 w:<지역 코드>:<단지 키>, 좋아요한 지역 r:<지역 코드>
+// 항목 id와 값. 관심단지 w:<지역 코드>:<단지 키>, 좋아요한 지역 r:<지역 코드>,
+// 암호문 x:profile(내 조건) · x:weights(26번 가중치) · x:memo:<지역 코드>:<단지 키>(27번 임장 메모) = { v, it, salt, iv, ct }
 // 관심단지 값에는 화면에 다시 그리는 데 필요한 것만 둔다. 마지막 확인 빌드(checked)는 기기마다 달라 보내지 않는다
 const str = (max, min = 0) => (v) => (typeof v === 'string' && v.length >= min && v.length <= max && !/[\u0000-\u001f]/.test(v) ? v : undefined);
 const WATCH = {
@@ -56,7 +61,19 @@ export function parseId(id) {
   let m = /^w:(\d{5}):(.+)$/.exec(id);
   if (m && str(120, 1)(m[2]) !== undefined) return { kind: 'w', code: m[1], key: m[2] };
   m = /^r:(\d{5})$/.exec(id);
-  return m ? { kind: 'r', code: m[1] } : null;
+  if (m) return { kind: 'r', code: m[1] };
+  if (id === 'x:profile' || id === 'x:weights') return { kind: 'x' };
+  m = /^x:memo:(\d{5}):(.+)$/.exec(id);
+  return m && str(120, 1)(m[2]) !== undefined ? { kind: 'x', code: m[1], key: m[2] } : null;
+}
+// 암호문 상자: 알려진 필드만, 정해진 길이의 base64url만 받는다 (lib/vault.js isBox)
+const b64 = (min, max) => (v) => (typeof v === 'string' && v.length >= min && v.length <= max && /^[A-Za-z0-9_-]+$/.test(v) ? v : undefined);
+export function cleanBox(v) {
+  const box = { v: v.v === 1 ? 1 : undefined, it: Number.isInteger(v.it) && v.it >= ITER && v.it <= ITER_MAX ? v.it : undefined,
+    salt: b64(22, 22)(v.salt), iv: b64(16, 16)(v.iv), ct: b64(22, MAX_SECRET)(v.ct) };
+  if (typeof v.ct === 'string' && v.ct.length > MAX_SECRET) throw new BadRequest('암호문 크기', 413);
+  if (Object.values(box).some((x) => x === undefined)) throw new BadRequest('항목 값');
+  return box;
 }
 export function cleanValue(id, v) {
   const p = parseId(id);
@@ -64,6 +81,7 @@ export function cleanValue(id, v) {
   if (v === null) return null;
   if (!v || typeof v !== 'object' || Array.isArray(v)) throw new BadRequest('항목 값');
   if (p.kind === 'r') return {};
+  if (p.kind === 'x') return cleanBox(v);
   const out = {};
   for (const [k, check] of Object.entries(WATCH)) {
     const x = check(v[k]);
@@ -136,6 +154,8 @@ export function apply(doc, changes, now = Date.now()) {
     }
   }
   if (Object.values(items).filter((it) => !it.d).length > MAX_ITEMS) throw new BadRequest('항목 수', 413);
+  const secret = Object.entries(items).reduce((n, [id, it]) => n + (id.startsWith('x:') && !it.d ? it.v.ct.length : 0), 0);
+  if (secret > MAX_SECRET_TOTAL) throw new BadRequest('암호문 크기', 413);
   return { doc: changed ? { ...doc, rev, purged, items } : doc, conflicts, changed };
 }
 

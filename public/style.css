@@ -398,6 +398,15 @@ ul.changes a { color: var(--series-1); text-decoration: none; }
 
 /* 내 조건 (로드맵 22번) */
 .pf-private { font-size: 13px; color: var(--ink-2); background: var(--accent-wash); border-radius: 8px; padding: 8px 12px; }
+.pf-vault { margin-top: 16px; }
+.pf-vault h2 { margin: 0 0 8px; }
+.pf-vault .sync-row, .pf-vault .sync-warn { margin-top: 10px; }
+.pf-pw input { flex: 1 1 160px; min-width: 0; padding: 6px 8px; font: inherit; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: inherit; }
+.pf-reset { margin-top: 10px; font-size: 13px; }
+.pf-reset summary { cursor: pointer; color: var(--ink-2); }
+.pf-compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 16px; font-size: 13px; }
+.pf-compare:empty { display: none; }
+.pf-compare ul { margin: 4px 0 0; padding-left: 18px; }
 .pf-sec { margin-top: 16px; }
 .pf-sec h2 { margin: 0 0 12px; }
 .pf-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 16px; }
