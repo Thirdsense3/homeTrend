@@ -301,8 +301,10 @@ test('모두 지우기: 연결을 끊은 뒤에도 마지막으로 맞춘 사본
   b.profileStore.clear();
   await b.profileVault.chain;
   assert.equal(b.storage['homeTrend.profile'], undefined);
-  assert.equal(b.storage['homeTrend.vaultBase'], undefined);
-  assert.ok(!JSON.stringify(b.storage).includes('100'), JSON.stringify(b.storage));
+  // 평문 사본은 없고, 남는 건 암호문 기준 상자뿐이다
+  const base = JSON.parse(b.storage['homeTrend.vaultBase'] || 'null');
+  assert.equal(base?.p ?? null, null);
+  assert.ok(!Object.keys(base || {}).some((k) => !['p', 'box'].includes(k)));
 });
 
 test('모두 지우기: 동기화가 켜져 있으면 빈 내 조건을 다른 기기에도 보낸다', async () => {
@@ -314,5 +316,57 @@ test('모두 지우기: 동기화가 켜져 있으면 빈 내 조건을 다른 �
   const got = await serverProfile();
   assert.equal(got.cash, null);
   assert.ok(require('../lib/profile').isEmpty(got));
-  assert.ok(!(b.storage['homeTrend.vaultBase'] || '').includes('100'));
+  assert.equal(JSON.parse(b.storage['homeTrend.vaultBase']).p.cash, null);
+  assert.equal(b.sync.held(), null);
+});
+
+// 리뷰 #71 두 번째: 100 → 200 암호화를 멈춘 사이 다른 기기가 300을 저장하고, 이 기기에서 250을 더 입력하는 두 순서
+async function typedDuringConflict(order) {
+  const d = await vaultDevice();
+  const { srv, b, pause, sealFor } = d;
+  const p = pause();
+  b.profileStore.set({ cash: 200 });
+  await p.inside;
+  otherDevice(srv, 'x:profile', await sealFor({ cash: 300 }));
+  if (order === 'before') { b.profileStore.set({ cash: 250 }); await b.sync.run(); await settle(b); }
+  else { await b.sync.run(); await settle(b); b.profileStore.set({ cash: 250 }); }
+  p.release();
+  await b.profileVault.chain;
+  await b.sync.run();
+  await settle(b);
+  await b.profileVault.chain;
+  return d;
+}
+for (const [order, label] of [['before', '서버 응답 전에'], ['after', '서버 응답 뒤에']]) {
+  test(`암호화를 기다리는 동안 다른 기기 값을 받고 ${label} 또 입력해도, 확인 전에는 서버 값을 지키고 마지막 입력을 보류한다`, async () => {
+    const { b, serverProfile } = await typedDuringConflict(order);
+    assert.equal((await serverProfile()).cash, 300);
+    assert.equal(b.sync.pending(b.sync.conf()).length, 0);
+    const held = b.sync.held();
+    assert.deepEqual(plain(held?.changes.map((c) => c.id)), ['x:profile']);
+    assert.equal((await V.open(b.profileVault.key.key, 'x:profile', plain(held.changes[0].v))).cash, 250);
+    b.sync.applyHeld();
+    await b.profileVault.chain;
+    await b.sync.run();
+    await settle(b);
+    await b.profileVault.chain;
+    assert.equal((await serverProfile()).cash, 250);
+    assert.equal(b.profileStore.get().cash, 250);
+    assert.equal(b.sync.held(), null);
+  });
+}
+
+test('다른 기기 없이 연달아 입력하면 암호화가 밀려도 충돌 없이 마지막 값을 보낸다', async () => {
+  const { b, pause, serverProfile } = await vaultDevice();
+  const p = pause();
+  b.profileStore.set({ cash: 200 });
+  await p.inside;
+  b.profileStore.set({ cash: 250 });
+  b.profileStore.set({ cash: 275 });
+  p.release();
+  await b.profileVault.chain;
+  await b.sync.run();
+  await settle(b);
+  assert.equal(b.sync.held(), null);
+  assert.equal((await serverProfile()).cash, 275);
 });
