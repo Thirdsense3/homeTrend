@@ -149,3 +149,36 @@ test('만료: 1년간 접근이 없으면 읽을 때도 없는 코드로 본다'
   assert.ok(m.expired({ expiresAt: m.ttl(NOW) }, NOW + 365 * m.DAY));
   assert.ok(!m.expired({ expiresAt: m.ttl(NOW) }, NOW + 364 * m.DAY));
 });
+
+// 암호문 항목 (로드맵 22번 2단계): 서버는 내용을 볼 수 없고 형식·크기만 검사한다
+const box = (ct = 'C'.repeat(40)) => ({ v: 1, it: 600000, salt: 'A'.repeat(22), iv: 'B'.repeat(16), ct });
+
+test('암호문 항목: x:profile·x:weights·x:memo만, 암호문 상자 형식만 받는다', async () => {
+  const m = await load();
+  const code = m.newCode();
+  const r = m.parseRequest(JSON.stringify({ code, changes: [
+    { id: 'x:profile', v: { ...box(), cash: 35000, extra: 1 }, from: 0 },
+    { id: 'x:weights', v: box(), from: 0 },
+    { id: 'x:memo:11680:대치동|은마', v: null, from: 3 },
+  ] }));
+  assert.deepEqual(r.changes[0].v, box()); // 상자 밖 필드(평문 등)는 버린다
+  const bad = (id, v) => assert.throws(() => m.parseRequest(JSON.stringify({ code, changes: [{ id, v, from: 0 }] })), m.BadRequest);
+  bad('x:other', box());
+  bad('x:memo:1168:a', box());
+  bad('x:profile', { cash: 35000 }); // 평문
+  bad('x:profile', { ...box(), it: 1000 });
+  bad('x:profile', { ...box(), salt: 'A'.repeat(21) });
+  bad('x:profile', { ...box(), iv: '+'.repeat(16) });
+  bad('x:profile', { ...box(), v: 2 });
+  assert.throws(() => m.parseRequest(JSON.stringify({ code, changes: [{ id: 'x:profile', v: box('C'.repeat(m.MAX_SECRET + 1)), from: 0 }] })), (e) => e.status === 413);
+});
+
+test('암호문 항목: 다른 항목처럼 리비전으로 충돌을 판정하고, 합계 크기를 제한한다', async () => {
+  const m = await load();
+  const d1 = m.apply(m.emptyDoc(), [{ id: 'x:profile', v: box('A'.repeat(30)), from: 0 }], NOW).doc;
+  const a = m.apply(d1, [{ id: 'x:profile', v: box('B'.repeat(30)), from: 1 }], NOW).doc;
+  const b = m.apply(a, [{ id: 'x:profile', v: box('C'.repeat(30)), from: 1 }], NOW);
+  assert.deepEqual(b.conflicts, [{ id: 'x:profile', r: 2, v: box('B'.repeat(30)) }]);
+  const memos = Array.from({ length: Math.ceil(m.MAX_SECRET_TOTAL / m.MAX_SECRET) + 1 }, (_, i) => ({ id: `x:memo:11680:단지${i}`, v: box('M'.repeat(m.MAX_SECRET)), from: 0 }));
+  assert.throws(() => m.apply(m.emptyDoc(), memos, NOW), (e) => e.status === 413);
+});
