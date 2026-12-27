@@ -15,8 +15,9 @@ const seenOf = (issues) => pr.markersIn(issues.map((x) => x.body).join('\n'));
 
 test('저장소의 확인 예정이 형식을 지킨다', () => {
   assert.doesNotThrow(() => policies.validate(data, regions));
-  const pending = data.items.flatMap((p) => (p.reviews || []).map((r) => `${p.id}/${r.id}@${r.by}`));
-  assert.ok(pending.includes('2025-10-market-stabilization/land-permit-2026@2026-12-31'));
+  const pending = data.items.flatMap((p) => (p.reviews || []).filter((r) => !r.done).map((r) => `${p.id}/${r.id}@${r.by}`));
+  assert.ok(pending.includes('2026-12-land-permit-extension/land-permit-2027h1@2027-06-30'));
+  assert.ok(!pending.includes('2025-10-market-stabilization/land-permit-2026@2026-12-31')); // 2026-12-28 확인 (#45)
 });
 
 test('reviews 형식 오류', () => {
