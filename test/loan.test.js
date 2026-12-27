@@ -142,3 +142,133 @@ test('규제지역·토지거래허가: 동탄·기흥·구리(2026-07)와 지�
   assert.equal(r.regulated, true);
   assert.equal(r.ltvRate, 0.4);
 });
+
+test('원금균등: 달마다 갚아 나간 결과와 같고, 총이자는 원리금균등보다 적다', () => {
+  const P0 = 30000, rate = 4, years = 30, n = years * 12;
+  const m = L.repayment(P0, rate, years, 'principal');
+  near(m.first, 183.3333, 0.001); // 원금 83.33 + 이자 100
+  let bal = P0, total = 0, year1 = 0, last = 0;
+  for (let i = 0; i < n; i++) {
+    const it = (bal * rate) / 1200;
+    total += it; last = P0 / n + it; if (i < 12) year1 += last;
+    bal -= P0 / n;
+  }
+  near(bal, 0, 1e-6);
+  near(m.totalInterest, total, 1e-6);
+  near(m.last, last, 1e-6);
+  near(m.firstYear, year1, 1e-6);
+  const l = L.repayment(P0, rate, years);
+  near(l.first, L.monthlyPayment(P0, rate, years), 1e-9);
+  near(l.interest + l.principal, l.first, 1e-9);
+  assert.ok(m.totalInterest < l.totalInterest);
+  near(L.repayment(12000, 0, 10, 'principal').first, 100);
+  assert.equal(L.repayment(0, 4, 30, 'principal').first, 0);
+});
+
+test('evaluate: 상환 방식은 월 납입만 바꾸고 대출 한도·필요 현금은 그대로', () => {
+  const o = { price: 80000, code: '11680', rate: 4 };
+  const a = L.evaluate(me(), o), b = L.evaluate(me(), { ...o, repay: 'principal' });
+  assert.equal(a.loan, b.loan);
+  assert.equal(a.need, b.need);
+  assert.ok(b.pay > a.pay && b.payLast < a.pay);
+  near(a.payRatio, (a.pay * 12) / 12000, 1e-9);
+  assert.ok(b.payRatio < (b.pay * 12) / 12000); // 첫 달 × 12보다 첫해 합계가 적다
+});
+
+test('jeonseCost: 보증금에서 내 자금을 뺀 만큼만 전세대출 이자', () => {
+  assert.deepEqual(L.jeonseCost(20000, 50000, 4), { deposit: 50000, own: 20000, loan: 30000, interest: 100 });
+  assert.deepEqual(L.jeonseCost(60000, 50000, 4), { deposit: 50000, own: 50000, loan: 0, interest: 0 });
+});
+
+// 정책대출 자격 (요건 원문: 주택도시기금·한국주택금융공사 상품 안내, 2026-12-28 확인)
+const pol = (raw, opts = {}) => {
+  const p = P.normalize({ homes: 0, kids: 0, married: true, newlywed: 'no', spouseIncome: 0, assets: 30000, ...raw });
+  return Object.fromEntries(L.policyLoans(p, { price: 45000, ...opts }).map((x) => [x.id, x]));
+};
+const chk = (x, label) => x.checks.find((c) => c.label === label);
+
+test('디딤돌: 소득 상한은 일반 6천·생애최초/2자녀 7천·신혼 8.5천만', () => {
+  const st = (raw) => pol(raw).didimdol.status;
+  assert.equal(st({ income: 6000 }), 'yes');
+  assert.equal(st({ income: 6001 }), 'no');
+  assert.equal(st({ income: 7000, firstTime: true }), 'yes');
+  assert.equal(st({ income: 7001, firstTime: true }), 'no');
+  assert.equal(st({ income: 7000, kids: 2 }), 'yes');
+  assert.equal(st({ income: 7000, kids: 1 }), 'no');
+  assert.equal(st({ income: 8500, newlywed: 'yes' }), 'yes');
+  assert.equal(st({ income: 8501, newlywed: 'yes' }), 'no'); // 소득 없는 배우자는 신청인 예외가 아니다
+});
+
+test('디딤돌: 신혼은 합산이 넘어도 신청인 한 사람이 6천만 이하면 된다', () => {
+  assert.equal(pol({ income: 9000, spouseIncome: 6000, newlywed: 'yes' }).didimdol.status, 'yes');
+  assert.equal(pol({ income: 9000, spouseIncome: 6001, newlywed: 'yes' }).didimdol.status, 'no');
+  assert.equal(pol({ income: 9000, spouseIncome: 6000 }).didimdol.status, 'no');
+});
+
+test('디딤돌: 집값·면적·순자산 경계와 상품 한도', () => {
+  const at = (price, raw = {}, o = {}) => pol({ income: 5000, ...raw }, { price, ...o }).didimdol;
+  assert.equal(at(50000).status, 'yes');
+  assert.equal(at(50001).status, 'no');
+  assert.equal(at(60000, { newlywed: 'yes' }).status, 'yes');
+  assert.equal(at(60000, { kids: 2 }).status, 'yes');
+  assert.equal(at(60001, { kids: 2 }).status, 'no');
+  assert.equal(at(45000, {}, { over85: true }).status, 'no');
+  assert.equal(at(45000, { assets: 51100 }).status, 'yes');
+  assert.equal(at(45000, { assets: 51101 }).status, 'no');
+  assert.equal(at(45000).cap, '2억');
+  assert.equal(at(45000, { firstTime: true }).cap, '2.4억');
+  assert.equal(at(45000, { newlywed: 'yes' }).cap, '3.2억');
+});
+
+test('디딤돌: 배우자·자녀가 없으면 3억을 넘는 집은 단독세대주 여부를 확인하게 한다', () => {
+  const solo = { married: false, newlywed: '', spouseIncome: null, income: 4000 };
+  assert.equal(pol(solo, { price: 30000 }).didimdol.status, 'yes');
+  const x = pol(solo, { price: 30001 }).didimdol;
+  assert.equal(x.status, 'need');
+  assert.equal(chk(x, '미혼 단독세대주').ok, null);
+  assert.equal(chk(pol({ ...solo, newlywed: 'yes', spouseIncome: 0 }).didimdol, '미혼 단독세대주'), undefined); // 결혼 예정은 신혼가구
+  assert.equal(chk(pol({ ...solo, kids: 1 }).didimdol, '미혼 단독세대주'), undefined);
+});
+
+test('신생아 특례: 출산, 외벌이 1.3억·맞벌이 2억(각자 1.3억), 9억', () => {
+  const st = (raw, o) => pol({ newborn: true, kids: 1, ...raw }, o).newborn.status;
+  assert.equal(st({ income: 13000 }), 'yes');
+  assert.equal(st({ income: 13001 }), 'no');
+  assert.equal(st({ income: 13000, spouseIncome: 7000 }), 'yes');
+  assert.equal(st({ income: 13000, spouseIncome: 7001 }), 'no');
+  assert.equal(st({ income: 13001, spouseIncome: 3000 }), 'no');
+  assert.equal(st({ income: 5000 }, { price: 90000 }), 'yes');
+  assert.equal(st({ income: 5000 }, { price: 90001 }), 'no');
+  assert.equal(st({ income: 5000, newborn: false }), 'no');
+  // 혼인신고 전이라도 아이의 부모 두 사람 소득을 봐야 한다
+  assert.equal(st({ married: false, income: 5000, spouseIncome: null }), 'need');
+});
+
+test('보금자리론: 7천·신혼 8.5천·1자녀 9천·다자녀 1억, 신혼 한 사람 7천, 6억, 면적·자산 요건 없음', () => {
+  const st = (raw, o) => pol(raw, o).bogeumjari.status;
+  assert.equal(st({ income: 7000 }), 'yes');
+  assert.equal(st({ income: 7001 }), 'no');
+  assert.equal(st({ income: 8500, newlywed: 'yes' }), 'yes');
+  assert.equal(st({ income: 9000, kids: 1 }), 'yes');
+  assert.equal(st({ income: 9001, kids: 1 }), 'no');
+  assert.equal(st({ income: 10000, kids: 2 }), 'yes');
+  assert.equal(st({ income: 10001, kids: 3 }), 'no');
+  assert.equal(st({ income: 20000, spouseIncome: 7000, newlywed: 'yes' }), 'yes');
+  assert.equal(st({ income: 7000, assets: null }, { price: 60000, over85: true }), 'yes');
+  assert.equal(st({ income: 7000 }, { price: 60001 }), 'no');
+});
+
+test('정책대출: 빈 값은 결과가 갈릴 때만 그 항목을 묻는다', () => {
+  const blank = { income: 7500, spouseIncome: 0, newlywed: '', kids: null };
+  const inc = chk(pol(blank).didimdol, '소득');
+  assert.equal(inc.ok, null);
+  assert.match(inc.text, /신혼가구 여부 입력 필요/); // 7,500만은 신혼일 때만 된다. 자녀 수로는 바뀌지 않는다
+  assert.equal(chk(pol({ ...blank, income: 20000 }).didimdol, '소득').ok, false); // 무엇을 넣어도 안 되면 바로 판정
+  assert.equal(chk(pol({ ...blank, income: 5000 }).didimdol, '소득').ok, true);
+  assert.equal(chk(pol({ income: 5000, spouseIncome: null, newlywed: 'yes' }).didimdol, '소득').ok, true); // 신청인 예외로 항상 된다
+  assert.match(chk(pol({ income: 5000, spouseIncome: null }).didimdol, '소득').text, /배우자 연소득 입력 필요/);
+  assert.match(chk(pol({ income: null }).bogeumjari, '소득').text, /본인 연소득 입력 필요/);
+  const a = chk(pol({ income: 5000, assets: null }).didimdol, '순자산');
+  assert.equal(a.ok, null);
+  assert.equal(pol({ income: 5000, joint: false, spouseIncome: 5000 }).didimdol.status, 'no'); // 합산 선택과 관계없이 부부 합산
+});

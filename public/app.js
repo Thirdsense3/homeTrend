@@ -2415,11 +2415,13 @@ async function viewApt(code, key, id) {
     const max = trades.length ? trades.reduce((a, b) => (b.price > a.price ? b : a)) : null;
     const last = trades[trades.length - 1];
     const jRecent = median(jeonse.slice(-5).map((t) => t.deposit));
+    // '내 조건으로 계산'에 넘길 전세 시세. 3건이 안 되면 넘기지 않고 직접 넣게 한다
+    const jCalc = jeonse.length >= 3 ? `/${Math.round(jRecent)}/${Math.min(5, jeonse.length)}/${jeonse[jeonse.length - 1].date}` : '';
     const cur = d.partial.filter((t) => A.areaKey(t.area) === areaSel); // 이번 달(신고 진행 중): 목록에만
 
     document.getElementById('areaView').innerHTML = `
       <div class="kpis">
-        <div class="kpi"><div class="label">최근 시세 (최근 3건 중위)</div><div class="value num">${fmtEok(recent)}</div><div class="hint">마지막 ${last ? `${last.date.slice(2).replace(/-/g, '.')} · ${last.floor}층 ${fmtEok(last.price)}` : '해당 기간 매매 거래 없음'}${recent ? ` · <a href="#/me/${code}/${Math.round(recent)}/${areaSel}">내 조건으로 계산</a>` : ''}</div></div>
+        <div class="kpi"><div class="label">최근 시세 (최근 3건 중위)</div><div class="value num">${fmtEok(recent)}</div><div class="hint">마지막 ${last ? `${last.date.slice(2).replace(/-/g, '.')} · ${last.floor}층 ${fmtEok(last.price)}` : '해당 기간 매매 거래 없음'}${recent ? ` · <a href="#/me/${code}/${Math.round(recent)}/${areaSel}${jCalc}">내 조건으로 계산</a>` : ''}</div></div>
         <div class="kpi"><div class="label">기간 내 최고가</div><div class="value num">${fmtEok(max?.price)}</div><div class="hint">${max ? `${max.date.slice(2).replace(/-/g, '.')} · ${max.floor}층` : '해당 기간 매매 거래 없음'}</div></div>
         <div class="kpi"><div class="label">최고가 대비</div><div class="value num">${delta(recent && max ? recent / max.price - 1 : null)}</div><div class="hint">6개월 이동평균 3개월 변화 ${delta(ind.chg3m)}</div></div>
         <div class="kpi"><div class="label">전세 시세</div><div class="value num">${fmtEok(jRecent)}</div><div class="hint">전세가율 ${fmtPct(ind.jeonseRatio, 0)} · 갭 ${jRecent && recent ? fmtEok(recent - jRecent) : '–'}</div></div>
@@ -2516,7 +2518,7 @@ async function viewApt(code, key, id) {
 }
 
 // ---------- 개인정보처리방침 ----------
-const PRIVACY_UPDATED = '2026-12-10';
+const PRIVACY_UPDATED = '2026-12-28';
 function viewPrivacy() {
   const on = metrics.available();
   app.innerHTML = `<article class="card prose">
@@ -2529,7 +2531,7 @@ function viewPrivacy() {
     <ul>
       <li>관심단지(★)와 관심 평형, 좋아요한 지역(♥) — 동기화 코드를 만들거나 연결하지 않으면 서버로 보내지 않아요(아래).</li>
       <li>테마, 화면 설정(매매/전세 보기, 첫 방문 안내를 닫았는지 포함), 관심단지별 마지막 확인 시점 — 서버로 보내지 않아요.</li>
-      <li>'내 조건' 화면에 넣은 재무 정보(현금·보증금·소득·기존 대출·주택 수·가구 정보·희망 대출 조건) — 평문은 서버로 보내지 않고 측정에도 넣지 않아요. 그 화면을 썼는지도 측정하지 않아요. '다른 기기와 맞추기'를 켰을 때만 암호화한 값을 보내요(아래). '모두 지우기'나 브라우저 사이트 데이터 삭제로 지워요.</li>
+      <li>'내 조건' 화면에 넣은 재무 정보(현금·보증금·소득·순자산·기존 대출·주택 수·가구 정보·희망 대출 조건) — 평문은 서버로 보내지 않고 측정에도 넣지 않아요. 그 화면을 썼는지도 측정하지 않아요. '다른 기기와 맞추기'를 켰을 때만 암호화한 값을 보내요(아래). '모두 지우기'나 브라우저 사이트 데이터 삭제로 지워요.</li>
       <li>'다른 기기와 맞추기'의 암호화 키 — 비밀번호로 만든 키를 꺼낼 수 없는 형태로 이 브라우저(IndexedDB)에 둬요. 비밀번호 자체는 저장하지 않아요. '이 기기에서 잊기'로 지워요.</li>
       <li>무작위 기기 ID와 첫 방문 시각 — 측정에 써요(아래).</li>
     </ul>
@@ -3250,7 +3252,7 @@ const pfCheck = (name, label, on, hint = '') => `<label class="pf-check"><input 
 const pfSelect = (name, label, cur, opts) => `<label class="pf-field"><span>${label}</span><select name="${name}">${opts.map(([v, l]) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
 const pfCount = (name, label, v) => pfSelect(name, label, v ?? '', [['', '선택'], ...[0, 1, 2, 3, 4].map((n) => [n, `${n}${n === 4 ? '+' : ''}`])]);
 
-async function viewProfile([preCode, prePrice, preArea] = []) {
+async function viewProfile([preCode, prePrice, preArea, preJeonse, preN, preDate] = []) {
   const Pf = window.Profile;
   const Ln = window.Loan;
   let p = profileStore.get();
@@ -3275,7 +3277,9 @@ async function viewProfile([preCode, prePrice, preArea] = []) {
       ${rows.length ? rows.map(loanRow).join('') : '<p class="muted" style="margin:0">없으면 비워 두세요.</p>'}</section>
     <section class="card pf-sec"><h2>주택·가구</h2><div class="pf-grid">
       ${pfCount('homes', '세대가 가진 주택 수', p.homes)}
-      ${pfCount('kids', '자녀 수', p.kids)}
+      ${pfCount('kids', '미성년 자녀 수', p.kids)}
+      ${pfSelect('newlywed', '신혼가구', p.newlywed == null ? '' : p.newlywed ? 'yes' : 'no', [['', '선택'], ['yes', '혼인 7년 이내·3개월 안 결혼 예정'], ['no', '해당 없음']])}
+      ${pfMoney('assets', '순자산 (부부 합산)', p.assets, '부동산·보증금·예금·자동차 등에서 빚을 뺀 금액이에요. 디딤돌·신생아 특례 대출의 자산 요건을 판정할 때만 써요.')}
     </div><div class="pf-checks">
       ${pfCheck('firstTime', '생애최초 주택 구입', p.firstTime, '세대원 모두 지금까지 주택을 가진 적이 없을 때예요. LTV와 취득세 감면이 달라져요.')}
       ${pfCheck('live', '실거주 목적', p.live, '토지거래허가구역에서는 실거주 의무가 있고, 생애최초 대출은 전입 의무가 있어요.')}
@@ -3328,7 +3332,13 @@ async function viewProfile([preCode, prePrice, preArea] = []) {
   const calc = profileCalc(Ln, Pf, () => p);
   const renderCalc = calc.render;
   if (preCode && regionOf(preCode) && Number(prePrice) > 0) {
-    calc.set({ code: preCode, price: Math.round(Number(prePrice)), over85: Number(preArea) > 85 });
+    // 전세 시세도 같은 단지·면적 값으로 바꾼다. 넘어온 값이 없으면 이전 단지의 값을 지운다
+    const jeonse = Math.round(Number(preJeonse)) || null;
+    const n = Number(preN);
+    calc.set({
+      code: preCode, price: Math.round(Number(prePrice)), over85: Number(preArea) > 85, jeonse,
+      jeonseRef: jeonse && Number.isInteger(n) && n > 0 && /^\d{4}-\d{2}-\d{2}$/.test(preDate || '') ? { n, date: preDate } : null,
+    });
     history.replaceState(null, '', '#/me');
   }
   calc.mount(app.querySelector('#pfCalc'));
@@ -3427,8 +3437,9 @@ const CALC_KEY = 'homeTrend.calc';
 const BINDING = { ltv: 'LTV', cap: '주담대 상한', dsr: 'DSR' };
 function profileCalc(Ln, Pf, getProfile) {
   const read = () => { try { return JSON.parse(localStorage.getItem(CALC_KEY)) || {}; } catch (_) { return {}; } };
-  let input = { code: '11680', price: null, rate: null, over85: false, other: null, ...read() };
+  let input = { code: '11680', price: null, rate: null, over85: false, other: null, repay: 'level', jeonse: null, jeonseRate: null, jeonseRef: null, ...read() };
   let rateRef = null; // 한국은행 주담대 평균 금리 [기준월, 값]
+  let jRateRef = null; // 한국은행 전세자금대출 평균 금리
   let el = null;
   const write = () => { try { localStorage.setItem(CALC_KEY, JSON.stringify(input)); } catch (_) { /* 저장 불가 */ } };
   // 빈 칸은 null(입력 안 함). 매매가는 양수만, 기타 비용은 0원도 받는다
@@ -3439,15 +3450,46 @@ function profileCalc(Ln, Pf, getProfile) {
     return Number.isFinite(n) && n >= min ? n : null;
   };
   const rate = () => input.rate ?? rateRef?.[1] ?? 4;
+  const jRate = () => input.jeonseRate ?? jRateRef?.[1] ?? 4;
   const pct = (x, d = 0) => `${(x * 100).toFixed(d)}%`;
   const row = (label, v, cls = '') => `<tr class="${cls}"><td class="l">${label}</td><td>${v}</td></tr>`;
+
+  // 전세와 나란히 보기 (로드맵 19번). 어느 쪽이 유리하다는 결론은 내지 않는다
+  function jeonseHtml(s, r) {
+    if (!input.jeonse) return '<p class="muted pf-sub">전세 보증금을 넣으면 같은 자금으로 전세에 살 때의 월 이자를 나란히 보여 줘요.</p>';
+    if (s.funds == null) return '<p class="muted pf-sub">전세와 비교하려면 아래에 쓸 수 있는 자금을 넣어 주세요.</p>';
+    const j = Ln.jeonseCost(s.funds, input.jeonse, jRate());
+    const line = (label, a, b, cls = '') => `<tr class="${cls}"><td class="l">${label}</td><td>${a}</td><td>${b}</td></tr>`;
+    return `<h3 class="pf-sub">전세와 비교</h3><div class="pf-tables"><table><thead><tr><th class="l"></th><th>매수</th><th>전세</th></tr></thead><tbody>
+        ${line('가격 · 보증금', fmtEok(r.price), fmtEok(j.deposit))}
+        ${line('들어가는 내 돈', `${fmtEok(r.need)}${r.left < 0 ? `<div class="muted">${fmtEok(-r.left)} 부족</div>` : ''}`, fmtEok(j.own))}
+        ${line('대출', fmtEok(r.loan), j.loan ? fmtEok(j.loan) : '없음')}
+        ${line('첫 달 이자', fmtMan(r.interest), fmtMan(j.interest))}
+        ${line('첫 달 원금 상환 <span class="muted">(내 자산으로 쌓이는 돈)</span>', fmtMan(r.principal), '–')}
+        ${line('첫 달 내는 돈', fmtMan(r.pay), fmtMan(j.interest), 'bind')}
+      </tbody></table></div>
+      <p class="muted pf-fine">전세는 보증금에서 내 자금을 뺀 만큼 연 ${jRate()}% 전세대출을 받는다고 봤어요. 전세대출 한도, 보유세·수선비·전세보증보험료, 집값 변동, 내 돈의 기회비용, 기존 대출 상환은 포함하지 않았어요.</p>`;
+  }
+
+  const VERDICT = { yes: '조건 맞음', no: '조건 안 맞음', need: '입력·확인 필요' };
+  function policyHtml(s) {
+    const R = Ln.RULES.policyLoans;
+    const mark = (ok) => (ok == null ? '?' : ok ? '○' : '✕');
+    const cards = Ln.policyLoans(s.profile, { price: input.price, over85: input.over85 }).map((x) => `<div class="pf-policy">
+        <div><b>${esc(x.name)}</b> <span class="tag ${x.status === 'no' ? 'high' : x.status === 'yes' ? 'new' : ''}">${VERDICT[x.status]}</span></div>
+        <ul>${x.checks.map((c) => `<li class="${c.ok === false ? 'no' : ''}"><span aria-hidden="true">${mark(c.ok)}</span> <span><b>${esc(c.label)}</b>${c.ok === false ? ' (안 맞음)' : ''} ${esc(c.text)}</span></li>`).join('')}</ul>
+        <div class="muted">상품 최대 한도 ${esc(x.cap)} · <a href="${esc(x.url)}" target="_blank" rel="noopener">상품 안내</a></div>
+      </div>`).join('');
+    return `<h3 class="pf-sub">정책대출 자격</h3><div class="pf-policies">${cards}</div>
+      <p class="muted pf-fine">소득은 합산 선택과 관계없이 부부 소득을 더해서 봤고, 집값은 매매가로 봤어요. 세대주·나이·신용 요건, 다른 주택담보대출이나 기금대출 이용 여부는 판정하지 않아요. 실제 대출액은 상품 최대 한도와 LTV·DTI로 정해져 더 적을 수 있어요. 기준일 ${fmtDate(R.asOf)}</p>`;
+  }
 
   function result() {
     const s = Pf.summary(getProfile());
     if (s.empty) return '<p class="muted">아래에 자금·소득·주택 수를 넣으면 계산해요.</p>';
     if (!s.supported) return `<p class="muted">지금은 무주택 실거주 매수만 계산해요. 주택 수와 실거주 목적을 확인해 주세요.</p>`;
     if (!input.price) return '<p class="muted">매매가를 넣거나, 단지 화면의 \'내 조건으로 계산\'으로 들어오세요.</p>';
-    const opts = { price: input.price, code: input.code, rate: rate(), over85: input.over85, other: input.other };
+    const opts = { price: input.price, code: input.code, rate: rate(), over85: input.over85, other: input.other, repay: input.repay };
     const r = Ln.evaluate(s, opts);
     const top = Ln.maxPrice(s, opts);
     const R = Ln.RULES;
@@ -3458,6 +3500,7 @@ function profileCalc(Ln, Pf, getProfile) {
       r.landPermit && `세입자가 있는 집은 토지거래허가의 실거주 유예를 받을 수도 있지만 요건을 따로 확인해야 해요. 2026-10-01 당시 임대 중인 집이어야 하고, 2027-12-31까지 신청해야 해요. 갱신계약까지 미루려면 유예 신청 전에 갱신계약을 맺고 그 계약이 2026-10-01~2027-12-31 안에 시작해야 해요. 매수자는 2026-05-12부터 계속 무주택이어야 하고, 늦어도 2029년에는 입주해야 해요. 이 화면은 이 요건을 판정하지 않아요.`,
       r.loan > 0 && `수도권·규제지역에서 집을 사려고 주담대를 받으면 생애최초 여부와 관계없이 원칙적으로 ${R.moveInMonths}개월 안에 전입해야 해요. 토지거래허가의 실거주 유예와는 별도 요건이에요. 세입자가 있는 집은 다주택자가 파는 아파트이고 그 집에 만기일시상환 주담대가 있으며, 내가 대출신청일에 무주택이고 2026-12-31까지 매매계약(토지거래허가구역은 허가 신청)을 하면 대출 후 6개월과 2026-04-01 당시 임대차계약 종료 후 1개월 중 늦은 때까지 전입을 미룰 수 있어요. 이 화면은 이 요건을 판정하지 않아요.`,
       r.incomeMissing && '소득이 없어 DSR 한도를 빼고 계산했어요.',
+      input.repay === 'principal' && 'DSR 한도는 원리금균등으로 계산했어요. 원금균등을 고르면 은행이 계산한 한도가 조금 다를 수 있어요.',
       s.debtYear > 0 && '기존 대출은 입력한 월 상환액으로 셌어요. 은행은 신용대출 등을 정해진 만기로 다시 계산해 더 크게 볼 수 있어요.',
       getProfile().term > R.maxTermYears && `수도권 주담대 만기는 ${R.maxTermYears}년까지라 ${R.maxTermYears}년으로 계산했어요.`,
     ].filter(Boolean);
@@ -3465,7 +3508,7 @@ function profileCalc(Ln, Pf, getProfile) {
         <div class="kpi"><div class="label">최대 대출</div><div class="value num">${fmtEok(r.loan)}</div><div class="hint">${BINDING[r.binding]} 한도에 걸림 · 매매가의 ${pct(r.loan / r.price)}</div></div>
         <div class="kpi"><div class="label">필요 현금</div><div class="value num">${fmtEok(r.need)}</div><div class="hint">매매가 − 대출 + 세금·비용 ${fmtEok(r.costs)}</div></div>
         <div class="kpi"><div class="label">내 자금 대비</div><div class="value num ${r.left == null ? '' : r.left >= 0 ? 'down' : 'up'}">${r.left == null ? '–' : `${r.left >= 0 ? '' : '−'}${fmtEok(Math.abs(r.left))}`}</div><div class="hint">${r.left == null ? '자금을 넣어 주세요' : r.left >= 0 ? '남는 돈' : '부족한 돈'}</div></div>
-        <div class="kpi"><div class="label">월 상환 (원리금균등)</div><div class="value num">${fmtMan(r.pay)}</div><div class="hint">첫 달 이자 ${fmtMan(r.interest)} + 원금 ${fmtMan(r.principal)}${r.payRatio != null ? ` · 소득의 ${pct(r.payRatio)}` : ''}</div></div>
+        <div class="kpi"><div class="label">${input.repay === 'principal' ? '첫 달 상환 (원금균등)' : '월 상환 (원리금균등)'}</div><div class="value num">${fmtMan(r.pay)}</div><div class="hint">첫 달 이자 ${fmtMan(r.interest)} + 원금 ${fmtMan(r.principal)}${r.payRatio != null ? ` · 첫해 소득의 ${pct(r.payRatio)}` : ''}${input.repay === 'principal' ? ` · 마지막 달 ${fmtMan(r.payLast)}` : ''}</div></div>
       </div>
       ${top != null ? `<p class="pf-top">이 지역·금리 조건에서 내 자금으로 살 수 있는 최대 가격은 <b>${fmtEok(top)}</b> 정도예요. <span class="muted">(필요 현금 = 쓸 수 있는 자금이 되는 가격)</span></p>` : ''}
       <div class="pf-tables">
@@ -3485,8 +3528,10 @@ function profileCalc(Ln, Pf, getProfile) {
           ${row('필요 현금', fmtEok(r.need), 'bind')}
         </tbody></table>
       </div>
+      ${jeonseHtml(s, r)}
+      ${policyHtml(s)}
       ${notes.length ? `<ul class="pf-notes">${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
-      <p class="muted" style="font-size:12px;margin:8px 0 0">입력한 가정으로 계산한 참고값이에요. 실제 한도·금리는 금융기관 심사(KB 시세·감정가, 소득 인정 방식 등)로 정해지고, 정책대출(디딤돌·보금자리론 등)은 따로 계산하지 않았어요.
+      <p class="muted" style="font-size:12px;margin:8px 0 0">입력한 가정으로 계산한 참고값이에요. 실제 한도·금리는 금융기관 심사(KB 시세·감정가, 소득 인정 방식 등)로 정해지고, 정책대출은 자격만 보고 한도·금리는 계산하지 않았어요.
         규칙 기준일 ${fmtDate(R.asOf)} · ${Object.entries(R.sources).map(([k, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(k)}</a>`).join(' · ')}</p>`;
   }
 
@@ -3495,6 +3540,8 @@ function profileCalc(Ln, Pf, getProfile) {
     const out = el.querySelector('#calcOut');
     if (out) out.innerHTML = result();
   }
+
+  const jeonseHint = () => (input.jeonse ? `${fmtEok(input.jeonse)}${input.jeonseRef ? ` · 최근 전세 ${input.jeonseRef.n}건 중위, 마지막 ${fmtDate(input.jeonseRef.date)}` : ''}` : '');
 
   function mount(target) {
     el = target;
@@ -3505,6 +3552,9 @@ function profileCalc(Ln, Pf, getProfile) {
         <label class="pf-field"><span>매매가</span><span class="pf-input"><input type="text" inputmode="numeric" name="price" value="${input.price ?? ''}" placeholder="0" autocomplete="off"><em>만원</em></span><small class="muted" data-eok="price">${input.price ? fmtEok(input.price) : ''}</small></label>
         <label class="pf-field"><span>대출 금리 ${tip('은행이 실제로 줄 금리예요. 비워 두면 한국은행 신규 주택담보대출 평균 금리를 써요. DSR 한도는 여기에 스트레스 금리를 더해 계산해요.')}</span><span class="pf-input"><input type="text" inputmode="decimal" name="rate" value="${input.rate ?? ''}" placeholder="${rateRef ? rateRef[1] : '4'}" autocomplete="off"><em>%</em></span><small class="muted" id="rateRef">${rateRef ? `비우면 ${rateRef[1]}% (한국은행 ${fmtYm(rateRef[0])} 평균)` : ''}</small></label>
         <label class="pf-field"><span>등기·법무·채권 등</span><span class="pf-input"><input type="text" inputmode="numeric" name="other" value="${input.other ?? ''}" placeholder="어림값" autocomplete="off"><em>만원</em></span><small class="muted">비우면 매매가의 0.2%</small></label>
+        ${pfSelect('repay', '상환 방식', input.repay, [['level', '원리금균등 (매달 같은 금액)'], ['principal', '원금균등 (갈수록 줄어듦)']])}
+        <label class="pf-field"><span>비교할 전세 보증금</span><span class="pf-input"><input type="text" inputmode="numeric" name="jeonse" value="${input.jeonse ?? ''}" placeholder="0" autocomplete="off"><em>만원</em></span><small class="muted" data-eok="jeonse">${jeonseHint()}</small></label>
+        <label class="pf-field"><span>전세대출 금리</span><span class="pf-input"><input type="text" inputmode="decimal" name="jeonseRate" value="${input.jeonseRate ?? ''}" placeholder="4" autocomplete="off"><em>%</em></span><small class="muted" id="jRateRef"></small></label>
       </div>
       ${pfCheck('over85', '전용 85㎡ 초과 (농어촌특별세)', input.over85)}
       <div id="calcOut"></div>`;
@@ -3513,11 +3563,14 @@ function profileCalc(Ln, Pf, getProfile) {
       if (!t.name) return;
       if (t.name === 'code') input.code = t.value;
       else if (t.name === 'over85') input.over85 = t.checked;
-      else if (t.name === 'rate') { const n = Number(t.value); input.rate = t.value.trim() && Number.isFinite(n) && n >= 0 && n <= 30 ? n : null; }
+      else if (t.name === 'repay') input.repay = t.value;
+      else if (t.name === 'rate' || t.name === 'jeonseRate') { const n = Number(t.value); input[t.name] = t.value.trim() && Number.isFinite(n) && n >= 0 && n <= 30 ? n : null; }
       else {
-        input[t.name] = num(t.value, t.name === 'other' ? 0 : 1);
+        const v = num(t.value, t.name === 'other' ? 0 : 1);
+        if (t.name === 'jeonse' && v !== input.jeonse) input.jeonseRef = null; // 직접 고친 값은 실거래 중위가 아니다
+        input[t.name] = v;
         const o = el.querySelector(`[data-eok="${t.name}"]`);
-        if (o) o.textContent = input[t.name] ? fmtEok(input[t.name]) : '';
+        if (o) o.textContent = t.name === 'jeonse' ? jeonseHint() : input[t.name] ? fmtEok(input[t.name]) : '';
       }
       write();
       render();
@@ -3526,11 +3579,17 @@ function profileCalc(Ln, Pf, getProfile) {
     el.addEventListener('change', onInput);
     render();
     getMacro().then((m) => {
-      const pts = m?.series?.find((x) => x.id === 'mortgageRate')?.points;
-      if (!pts?.length || !el.isConnected) return;
-      rateRef = pts[pts.length - 1];
-      el.querySelector('[name="rate"]').placeholder = rateRef[1];
-      el.querySelector('#rateRef').textContent = `비우면 ${rateRef[1]}% (한국은행 ${fmtYm(rateRef[0])} 평균)`;
+      if (!el.isConnected) return;
+      const last = (id) => m?.series?.find((x) => x.id === id)?.points?.at(-1) || null;
+      const fill = (name, hint, ref) => {
+        if (!ref) return;
+        el.querySelector(`[name="${name}"]`).placeholder = ref[1];
+        el.querySelector(hint).textContent = `비우면 ${ref[1]}% (한국은행 ${fmtYm(ref[0])} 평균)`;
+      };
+      rateRef = last('mortgageRate');
+      jRateRef = last('jeonseLoanRate');
+      fill('rate', '#rateRef', rateRef);
+      fill('jeonseRate', '#jRateRef', jRateRef);
       render();
     });
   }
