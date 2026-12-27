@@ -42,7 +42,8 @@ test('규제지역·주담대 상한 구간', () => {
   assert.equal(L.capFor(150001), 40000);
   assert.equal(L.capFor(250001), 20000);
   assert.ok(L.isLandPermit('11680', '2026-12-31'));
-  assert.ok(!L.isLandPermit('11680', '2027-01-01'));
+  assert.ok(L.isLandPermit('11680', '2027-01-01'));
+  assert.ok(!L.isLandPermit('11680', '2027-07-01'));
 });
 
 const me = (extra = {}) => P.summary({ cash: 40000, income: 12000, homes: 0, firstTime: true, rateType: 'mixed', term: 40, ...extra });
@@ -133,8 +134,11 @@ test('evaluate: 기타 비용 0원은 어림값으로 바꾸지 않는다', () =
 test('규제지역·토지거래허가: 동탄·기흥·구리(2026-07)와 지정마다 다른 기한', () => {
   for (const c of ['41597', '41463', '41310']) assert.equal(L.isRegulated(c), true);
   assert.equal(L.isRegulated('41595'), false); // 화성 병점구는 아님
-  assert.equal(L.landPermitZone('11680', '2026-12-31').pending, true);
-  assert.equal(L.landPermitZone('11680', '2027-01-01'), null);
+  // 서울 전역·경기 12곳은 2026-12-18 발표로 2027-06-30까지 연장 (#45)
+  assert.equal(L.landPermitZone('11680', '2026-12-31').until, '2027-06-30');
+  assert.equal(L.landPermitZone('11680', '2026-12-31').pending, undefined);
+  assert.equal(L.landPermitZone('41135', '2027-06-30').policy, '2026-12-land-permit-extension');
+  assert.equal(L.landPermitZone('11680', '2027-07-01'), null);
   assert.equal(L.landPermitZone('41597', '2026-07-04'), null); // 효력 전
   assert.equal(L.landPermitZone('41597', '2027-06-01').until, '2027-12-31');
   assert.equal(L.isLandPermit('41310', '2028-01-01'), false);
