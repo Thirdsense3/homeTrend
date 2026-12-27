@@ -56,3 +56,13 @@ test('summary: 비어 있거나 맞지 않는 입력의 확인할 점', () => {
   assert.equal(s.supported, false);
   assert.deepEqual(s.notes.map((n) => n.level), ['warn', 'scope', 'need']);
 });
+
+test('normalize: 신혼가구는 예·아니오·입력 안 함을 구분하고, 저장한 값을 다시 읽어도 같다', () => {
+  assert.equal(P.normalize({}).newlywed, null);
+  assert.equal(P.normalize({ newlywed: '' }).newlywed, null);
+  assert.equal(P.normalize({ newlywed: 'yes' }).newlywed, true);
+  assert.equal(P.normalize({ newlywed: 'no' }).newlywed, false);
+  const p = P.normalize({ newlywed: 'no', assets: '51,100' });
+  assert.deepEqual(P.normalize(JSON.parse(JSON.stringify(p))), p);
+  assert.equal(p.assets, 51100);
+});

@@ -439,6 +439,15 @@ ul.changes a { color: var(--series-1); text-decoration: none; }
 .pf-tables td .muted { font-size: 12px; }
 .pf-tables tr.bind td { font-weight: 600; }
 .pf-tables .l { white-space: normal; }
+.pf-sub { font-size: 14px; margin: 16px 0 8px; }
+.pf-fine { font-size: 12px; margin: 6px 0 0; }
+.pf-policies { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 12px; }
+.pf-policy { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+.pf-policy ul { list-style: none; margin: 8px 0; padding: 0; }
+.pf-policy li { display: flex; gap: 6px; color: var(--ink-2); }
+.pf-policy li + li { margin-top: 4px; }
+.pf-policy li.no { color: var(--up); }
+.pf-policy .muted { font-size: 12px; }
 .trail-legend { font-size: 12px; margin: 6px 0 0; }
 
 /* iOS Safari는 글자가 16px보다 작은 입력 칸을 누르면 화면을 확대하고 원래대로 돌리지 않는다 (#58).
