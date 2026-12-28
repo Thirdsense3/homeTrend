@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { monthRange, currentYm } = require('../lib/data');
+const { monthRange, currentYm, cachedMonth, cachedRange } = require('../lib/data');
 const { kstNow } = require('../lib/kst');
 const { ttl } = require('../lib/molit');
 
@@ -26,4 +26,15 @@ test('캐시 TTL: 최근 2개월 12시간, 1년 이내 매매 1주일, 그 외 �
   assert.strictEqual(ttl('trade', ago5), 7 * 24 * 60 * 60 * 1000);
   assert.strictEqual(ttl('rent', ago5), Infinity);
   assert.strictEqual(ttl('trade', ago20), Infinity);
+});
+
+test('cachedMonth: 받아 두지 않은 달은 거래 0건이 아니라 null', async () => {
+  const old = process.env.MOLIT_API_KEY;
+  process.env.MOLIT_API_KEY = 'test';
+  try {
+    assert.strictEqual(await cachedMonth('trade', '00000', '202601'), null);
+    assert.deepStrictEqual((await cachedRange('trade', '00000', 2)).rows, []);
+  } finally {
+    if (old === undefined) delete process.env.MOLIT_API_KEY; else process.env.MOLIT_API_KEY = old;
+  }
 });
