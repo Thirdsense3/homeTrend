@@ -3207,7 +3207,7 @@ const profileVault = {
           sync.hold('vault', [{ id: VAULT_ID, v }], sync.conf());
         }
         profileStore.put(got);
-        if (location.hash.startsWith('#/me')) route();
+        if (/^#\/(me|find)(\/|$)/.test(location.hash)) route(); // 내 조건으로 계산하는 화면
       }
       this.setBase({ p: got, box });
       this.emit();
@@ -3621,7 +3621,10 @@ const findStore = {
   set(v) { try { localStorage.setItem(FIND_KEY, JSON.stringify(v)); } catch (_) { /* 저장 불가 */ } },
   clear() { try { localStorage.removeItem(FIND_KEY); } catch (_) { /* 저장 불가 */ } },
 };
-const getFinder = () => (state.finder ||= api(STATIC ? 'data/finder.json' : '/api/finder').catch((e) => { state.finder = null; throw e; }));
+const getFinder = () => (state.finder ||= api(STATIC ? 'data/finder.json' : '/api/finder').catch((e) => { state.finder = null; throw e; }).then((d) => {
+  if (!STATIC && d.missing.length) state.finder = null; // 로컬 서버가 아직 받지 않은 지역이 있으면 다음에 다시 읽는다
+  return d;
+}));
 // 면적대 이름. 평 단위에서는 흔히 부르는 평형으로 적는다
 function bandName(id) {
   const b = window.Finder.BANDS.find((x) => x.id === id);
@@ -3643,6 +3646,7 @@ async function viewFind(id) {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(CALC_KEY)) || {}; } catch (_) { /* 저장소 사용 불가 */ }
   const macroRate = macro?.series?.find((x) => x.id === 'mortgageRate')?.points?.at(-1);
+  if (!Number.isFinite(saved.rate)) saved.rate = null;
   const rate = saved.rate ?? macroRate?.[1] ?? 4;
   const rateFrom = saved.rate != null ? '내 조건에 넣은 값' : macroRate ? `한국은행 ${fmtYm(macroRate[0])} 평균` : '기본값';
   const s = Pf.summary(profileStore.get());
@@ -3655,6 +3659,8 @@ async function viewFind(id) {
     return maxMemo.get(k);
   };
   const limit = (code, over85) => input.budget ?? myMax(code, over85) ?? 0;
+  let badBudget = false; // 예산 칸에 숫자가 아닌 값이 있음 → 내 조건 값으로 슬쩍 바꿔 찾지 않는다
+  const isPart = (date) => date.slice(0, 7).replace('-', '') === data.partial;
   const inScope = () => state.meta.regions.filter((r) => input.scope === 'all' || r.group === input.scope);
   const word = () => (input.budget ? '예산' : '가능가'); // 무엇을 기준으로 찾는지
   const signed = (v) => (v == null ? '–' : `<span class="${v >= 0 ? 'down' : 'up'}">${v >= 0 ? fmtEok(v) : `${fmtEok(-v)} 부족`}</span>`);
@@ -3697,7 +3703,7 @@ async function viewFind(id) {
   const sorters = {
     under: (a, b) => b.under - a.under,
     ratio: (a, b) => b.under / b.total - a.under / a.total || b.under - a.under,
-    last: (a, b) => (b.lastUnder?.date || b.last).localeCompare(a.lastUnder?.date || a.last) || b.under - a.under,
+    last: (a, b) => b.lastUnder.date.localeCompare(a.lastUnder.date) || b.under - a.under,
   };
   const itemRow = (code, x) => {
     const left = canCalc ? Ln.evaluate(s, { ...optsFor(code, Fd.isOver85(x.band)), price: x.midUnder }).left : null;
@@ -3706,8 +3712,8 @@ async function viewFind(id) {
       <td class="l"><a href="#/a/${code}/${encodeURIComponent(x.key)}" data-open="${esc(x.key)}" data-area="${x.area}">${esc(x.apt)}</a><div class="muted find-sub">${esc(x.dong)}${x.built ? ` · ${x.built}년` : ''} · ${fmtArea(x.area, true)}</div></td>
       <td data-label="${word()} 이하 / 전체"><b>${x.under}</b> / ${x.total}건</td>
       <td data-label="거래 가격 범위">${range(x.min, x.max)}</td>
-      <td data-label="마지막 계약">${fmtDate(x.last)}${isPartialDate(x.last) ? '<span class="muted">*</span>' : ''}</td>
-      <td data-label="${word()} 이하 마지막">${fmtEok(x.lastUnder.price)}<div class="muted find-sub">${fmtDate(x.lastUnder.date)}${isPartialDate(x.lastUnder.date) ? '*' : ''}</div></td>
+      <td data-label="마지막 계약">${fmtDate(x.last)}${isPart(x.last) ? '<span class="muted">*</span>' : ''}</td>
+      <td data-label="${word()} 이하 마지막">${fmtEok(x.lastUnder.price)}<div class="muted find-sub">${fmtDate(x.lastUnder.date)}${isPart(x.lastUnder.date) ? '*' : ''}</div></td>
       <td data-label="필요 현금 여유">${signed(left)}<div class="muted find-sub">${fmtEok(x.midUnder)} 기준</div></td>
       <td data-label=""><button type="button" class="star ${on ? 'on' : ''}" data-star="${esc(x.key)}" data-area="${x.area}" aria-pressed="${on}" aria-label="${esc(x.apt)} 관심단지에 저장" title="관심단지에 저장 (${fmtArea(x.area, true)}를 관심 평형으로)">★</button></td>
     </tr>`;
@@ -3740,18 +3746,21 @@ async function viewFind(id) {
   function render() {
     const out = document.getElementById('findOut');
     document.getElementById('findBudget').innerHTML = budgetHtml();
+    if (badBudget) { results = []; out.innerHTML = '<p class="card muted">예산을 만원 단위 숫자로 넣어 주세요. 8억이면 80000이에요. 비우면 내 조건으로 계산해요.</p>'; return; }
     if (!input.budget && !canCalc) { results = []; out.innerHTML = ''; return; }
     const all = Fd.search(data, { band: input.band, codes: inScope().map((r) => r.code), limit });
     results = all.filter((r) => r.under).sort(sorters[input.sort]);
     const none = all.filter((r) => !r.under);
     const sum = (k) => all.reduce((a, r) => a + r[k], 0);
+    const lost = all.filter((r) => data.missing.includes(r.code)).map((r) => esc(short(regionOf(r.code).name)));
     const bandText = input.band === 'all' ? '모든 면적' : `전용 ${bandName(input.band)}`;
     out.innerHTML = `<p class="lead">${fmtDate(data.from)}부터 ${bandText}에서 ${word()} 이하로 체결된 거래가 있었던 곳은 <b>${results.length}개 지역, ${sum('aptsUnder').toLocaleString()}개 단지</b>예요. <span class="muted">(전체 ${sum('total').toLocaleString()}건 중 ${sum('under').toLocaleString()}건)</span></p>
       <p class="find-past"><b>지난 거래이며, 지금 살 수 있는 매물이 아니에요.</b> 현재 매물과 호가는 단지 화면의 링크에서 확인하세요.</p>
+      ${lost.length ? `<p class="find-past">거래 자료를 다 받지 못한 지역이 있어 실제보다 적게 나올 수 있어요: ${lost.length > 8 ? `${lost.slice(0, 8).join(', ')} 외 ${lost.length - 8}곳` : lost.join(', ')}</p>` : ''}
       ${results.map(regionHtml).join('') || `<p class="card muted">이 조건으로는 ${word()} 이하로 체결된 거래가 없어요. 면적대나 지역을 넓혀 보세요.</p>`}
       ${results.length && none.length ? `<p class="muted pf-fine">${word()} 이하 거래가 없던 지역: ${none.map((r) => `${esc(short(regionOf(r.code).name))}${data.missing.includes(r.code) ? ' (일부 달 자료 누락)' : ''}`).join(', ')}</p>` : ''}
       <ul class="pf-notes muted">
-        <li>최근 ${data.months}개월과 이번 달의 중개거래 매매예요. 가족 간 저가 거래가 섞일 수 있는 직거래와 통매각 같은 일괄 거래는 뺐어요. 이번 달과 지난달은 신고가 끝나지 않아 거래가 더 늘 수 있어요 (*는 이번 달 계약).</li>
+        <li>최근 ${data.months}개월과 이번 달의 매매예요. 가족 간 저가 거래가 섞일 수 있는 직거래(신고된 유형 기준)와 통매각 같은 일괄 거래는 뺐어요. 이번 달과 지난달은 신고가 끝나지 않아 거래가 더 늘 수 있어요 (*는 이번 달 계약).</li>
         <li>필요 현금 여유는 그 단지의 ${word()} 이하 거래 중간값으로 산다고 볼 때 내 자금에서 필요 현금을 뺀 돈이에요. 층·동·수리 상태에 따라 실제 가격은 달라요.</li>
         <li>토지거래허가구역은 계약 전에 허가를 받아야 하고 ${Ln.RULES.landPermit.residenceYears}년 실거주 의무가 있어요.</li>
         ${state.supply ? `<li>입주 예정은 지역 전체의 분양·임대를 더한 추정치예요 (${fmtDate(state.supply.asOf)} 기준).</li>` : ''}
@@ -3774,7 +3783,9 @@ async function viewFind(id) {
     const { name, value } = e.target;
     if (name === 'budget') {
       input.budget = Pf.normalize({ cash: value }).cash || null;
-      document.getElementById('findEok').textContent = input.budget ? fmtEok(input.budget) : '';
+      badBudget = !!value.trim() && !input.budget;
+      e.target.setAttribute('aria-invalid', badBudget);
+      document.getElementById('findEok').textContent = badBudget ? '만원 단위 숫자로 넣어 주세요' : input.budget ? fmtEok(input.budget) : '';
     } else input[name] = value;
     findStore.set(input);
     full.clear();

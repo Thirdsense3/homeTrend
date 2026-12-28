@@ -59,6 +59,19 @@ test('search: 모든 면적은 면적대마다 상한을 따로 쓰고, 단지�
   assert.deepEqual(r.items.map((x) => x.band), ['59', '84']);
 });
 
+test('search: 지역의 상한 이하 마지막 거래는 상한을 넘은 거래와 섞이지 않는다', () => {
+  const a = [trade({ date: '2026-06-10', price: 70000 }), trade({ date: '2026-12-01', price: 90000 })];
+  const b = [trade({ date: '2026-11-10', price: 78000 }), trade({ apt: '다른아파트', date: '2026-09-01', price: 60000 })];
+  const d = F.file({ 1: F.summarize(a, FROM), 2: F.summarize(b, FROM) }, { from: FROM, partial: '202612' });
+  const r = F.search(d, { band: '84', codes: ['1', '2'], limit: () => 80000 });
+  assert.deepEqual(r.map((x) => [x.last, x.lastUnder.date]), [['2026-12-01', '2026-06-10'], ['2026-11-10', '2026-11-10']]);
+});
+
+test('file: 담은 달 수를 그대로 적는다', () => {
+  assert.equal(F.file({}, { from: FROM, partial: '202612' }).months, 6);
+  assert.equal(F.file({}, { from: FROM, partial: '202612', months: 3 }).months, 3);
+});
+
 test('search: 거래가 없는 지역·상한 0', () => {
   const none = F.search(data([]), { band: '84', codes: ['11680', '99999'], limit: () => 1e9 });
   assert.deepEqual(none.map((r) => [r.total, r.under, r.min, r.last]), [[0, 0, null, null], [0, 0, null, null]]);
@@ -73,6 +86,7 @@ test('maxBudget: 1천만 원 단위로 필요 현금이 내 자금 이하인 가
     { cash: 95000, income: 30000, homes: 0, firstTime: true }, // 15억 상한 구간 부근
     { cash: 250000, income: 30000, homes: 0 },
     { cash: 20000, income: 0, homes: 0 },
+    { cash: 1200000, income: 0, homes: 0 }, // 100억 원을 넘는 가능가
   ];
   for (const raw of profiles) {
     const s = P.summary(raw);
@@ -80,7 +94,7 @@ test('maxBudget: 1천만 원 단위로 필요 현금이 내 자금 이하인 가
       for (const over85 of [false, true]) {
         const opts = { code, over85, rate: 4.2 };
         let best = 0;
-        for (let price = 1000; price <= 400000; price += 1000) if (L.evaluate(s, { ...opts, price }).need <= s.funds) best = price;
+        for (let price = 1000; price <= 1300000; price += 1000) if (L.evaluate(s, { ...opts, price }).need <= s.funds) best = price;
         assert.equal(L.maxBudget(s, opts), best, JSON.stringify({ raw, code, over85 }));
       }
     }

@@ -186,7 +186,7 @@ function write(rel, data) {
   console.log(`입주 예정: ${supplyData.asOf} 기준, 추적 지역 ${supplyData.kept}행 (그 밖 ${supplyData.dropped}행 제외)`);
   // 전체 단지 검색 목록 (상단 검색창)
   write('data/search.json', { v: 1, regions: search });
-  const finderSize = write('data/finder.json', finder.file(finderRegions, { from: finderFrom, partial: partialYm, missing: finderMissing }));
+  const finderSize = write('data/finder.json', finder.file(finderRegions, { months: Math.min(finder.MONTHS, yms.length), from: finderFrom, partial: partialYm, missing: finderMissing }));
   console.log(`단지 찾기 요약: ${finderFrom}부터, ${(finderSize / 1024).toFixed(0)}KB (gzip ${(zlib.gzipSync(fs.readFileSync(path.join(DIST, 'data/finder.json'))).length / 1024).toFixed(0)}KB)`);
   // 수집 누락은 완성된 달만 (이번 달 실패는 지표·예측에 영향이 없다). 이번 달 실패는 meta.partial.missing으로 따로 알린다
   const missing = failures.filter((f) => f.ym !== partialYm).map(({ code, kind, ym }) => `${code}/${kind}/${ym}`);

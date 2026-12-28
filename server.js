@@ -81,13 +81,14 @@ const routes = [
   // 단지 찾기 요약. 검색 목록처럼 받아 둔 캐시만 읽는다. 1시간 메모리에 둔다
   [/^\/api\/finder$/, async () => {
     if (finderCache && Date.now() - finderCache.at < 60 * 60 * 1000) return finderCache.data;
-    const from = finder.fromDate(monthRange(finder.MONTHS)), out = {};
+    const yms = [...monthRange(finder.MONTHS), currentYm()], from = finder.fromDate(yms.slice(0, -1)), out = {}, missing = [];
     for (const r of regions) {
-      const rows = [...(await cachedRange('trade', r.code, finder.MONTHS)).rows, ...await cachedMonth('trade', r.code, currentYm())];
-      out[r.code] = finder.summarize(an.markBulk(rows).filter((t) => !t.bulk), from);
+      const months = await Promise.all(yms.map((ym) => cachedMonth('trade', r.code, ym)));
+      if (months.some((m) => !m)) missing.push(r.code);
+      out[r.code] = finder.summarize(an.markBulk(months.flatMap((m) => m || [])).filter((t) => !t.bulk), from);
     }
-    const data = finder.file(out, { from, partial: currentYm() });
-    finderCache = { at: Date.now(), data };
+    const data = finder.file(out, { from, partial: currentYm(), missing });
+    if (!missing.length) finderCache = { at: Date.now(), data }; // 아직 안 받은 지역이 있으면 다음 요청에서 다시 읽는다
     return data;
   }],
 
