@@ -1131,14 +1131,15 @@ async function route() {
       : view === 'watch' ? 'watch'
       : view === 'privacy' ? null
       : view === 'me' ? 'me'
+      : view === 'find' ? 'find'
       : view === 'policy' ? 'policy'
       : view === 'g' && parts[1] ? parts[1] : '서울';
     document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
     // 화면 종류만 기록 (기간·테마·매매/전세 보기를 바꿔 다시 그려도 같은 화면으로 센다. 집계는 기기 수 기준)
     const j = isJ() && view !== 'privacy' ? { j: 1 } : undefined;
     // 정책 타임라인은 측정 행동 종류(infra/functions/metrics)에 아직 없어 보내지 않는다.
-    // 내 조건(재무 프로필)은 쓰는지 여부도 보내지 않는다 (로드맵 22번)
-    if (!state.keepView && !state.dealSwitch && view !== 'policy' && view !== 'me') metrics.track(view === 'r' ? 'view_region' : view === 'a' ? 'view_apt' : view === 'watch' ? 'view_watch' : view === 'privacy' ? 'view_privacy' : 'view_overview', view === 'watch' ? { n: watch.list().length, ...j } : j);
+    // 내 조건(재무 프로필)과 단지 찾기는 쓰는지 여부도 보내지 않는다 (로드맵 22번)
+    if (!state.keepView && !state.dealSwitch && view !== 'policy' && view !== 'me' && view !== 'find') metrics.track(view === 'r' ? 'view_region' : view === 'a' ? 'view_apt' : view === 'watch' ? 'view_watch' : view === 'privacy' ? 'view_privacy' : 'view_overview', view === 'watch' ? { n: watch.list().length, ...j } : j);
     state.dealSwitch = false;
     if (view === 'r') await viewRegion(parts[1], id);
     else if (view === 'a') await viewApt(parts[1], parts.slice(2).join('/'), id);
@@ -1146,6 +1147,7 @@ async function route() {
     else if (view === 'privacy') viewPrivacy();
     else if (view === 'policy') await viewPolicy(parts[1], id);
     else if (view === 'me') await viewProfile(parts.slice(1));
+    else if (view === 'find') await viewFind(id);
     else await viewOverview(tab, id);
   } catch (e) {
     if (!isStale(id)) app.innerHTML = `<div class="card err">불러오지 못했습니다: ${esc(e.message)}</div>`;
@@ -2532,6 +2534,7 @@ function viewPrivacy() {
       <li>관심단지(★)와 관심 평형, 좋아요한 지역(♥) — 동기화 코드를 만들거나 연결하지 않으면 서버로 보내지 않아요(아래).</li>
       <li>테마, 화면 설정(매매/전세 보기, 첫 방문 안내를 닫았는지 포함), 관심단지별 마지막 확인 시점 — 서버로 보내지 않아요.</li>
       <li>'내 조건' 화면에 넣은 재무 정보(현금·보증금·소득·순자산·기존 대출·주택 수·가구 정보·희망 대출 조건) — 평문은 서버로 보내지 않고 측정에도 넣지 않아요. 그 화면을 썼는지도 측정하지 않아요. '다른 기기와 맞추기'를 켰을 때만 암호화한 값을 보내요(아래). '모두 지우기'나 브라우저 사이트 데이터 삭제로 지워요.</li>
+      <li>'단지 찾기' 화면에 넣은 예산·면적대·지역 — 이 브라우저에서만 계산하고 서버로 보내지 않아요. 이 화면을 썼는지도 측정하지 않아요. '내 조건'의 '모두 지우기'로 함께 지워요.</li>
       <li>'다른 기기와 맞추기'의 암호화 키 — 비밀번호로 만든 키를 꺼낼 수 없는 형태로 이 브라우저(IndexedDB)에 둬요. 비밀번호 자체는 저장하지 않아요. '이 기기에서 잊기'로 지워요.</li>
       <li>무작위 기기 ID와 첫 방문 시각 — 측정에 써요(아래).</li>
     </ul>
@@ -3368,6 +3371,7 @@ async function viewProfile([preCode, prePrice, preArea, preJeonse, preN, preDate
   app.querySelector('#pfClear').onclick = () => {
     if (!confirm(profileVault.key && sync.conf() ? '내 조건을 모두 지울까요? 암호화 동기화가 켜져 있어 다른 기기에서도 지워져요.' : '이 기기에 저장한 내 조건을 모두 지울까요?')) return;
     profileStore.clear();
+    findStore.clear(); // 단지 찾기에 직접 넣은 예산도 재무 정보다
     viewProfile();
   };
 }
@@ -3510,7 +3514,7 @@ function profileCalc(Ln, Pf, getProfile) {
         <div class="kpi"><div class="label">내 자금 대비</div><div class="value num ${r.left == null ? '' : r.left >= 0 ? 'down' : 'up'}">${r.left == null ? '–' : `${r.left >= 0 ? '' : '−'}${fmtEok(Math.abs(r.left))}`}</div><div class="hint">${r.left == null ? '자금을 넣어 주세요' : r.left >= 0 ? '남는 돈' : '부족한 돈'}</div></div>
         <div class="kpi"><div class="label">${input.repay === 'principal' ? '첫 달 상환 (원금균등)' : '월 상환 (원리금균등)'}</div><div class="value num">${fmtMan(r.pay)}</div><div class="hint">첫 달 이자 ${fmtMan(r.interest)} + 원금 ${fmtMan(r.principal)}${r.payRatio != null ? ` · 첫해 소득의 ${pct(r.payRatio)}` : ''}${input.repay === 'principal' ? ` · 마지막 달 ${fmtMan(r.payLast)}` : ''}</div></div>
       </div>
-      ${top != null ? `<p class="pf-top">이 지역·금리 조건에서 내 자금으로 살 수 있는 최대 가격은 <b>${fmtEok(top)}</b> 정도예요. <span class="muted">(필요 현금 = 쓸 수 있는 자금이 되는 가격)</span></p>` : ''}
+      ${top != null ? `<p class="pf-top">이 지역·금리 조건에서 내 자금으로 살 수 있는 최대 가격은 <b>${fmtEok(top)}</b> 정도예요. <span class="muted">(필요 현금 = 쓸 수 있는 자금이 되는 가격)</span> <a href="#/find">이 돈으로 살 수 있는 단지 찾기 →</a></p>` : ''}
       <div class="pf-tables">
         <table><thead><tr><th class="l">대출 한도 (가장 작은 값)</th><th>금액</th></tr></thead><tbody>
           ${lim('ltv', 'LTV', r.limits.ltv, `매매가 × ${pct(r.ltvRate)} (${getProfile().firstTime ? '생애최초' : r.regulated ? '규제지역 무주택' : '비규제 수도권 무주택'})`)}
@@ -3595,6 +3599,213 @@ function profileCalc(Ln, Pf, getProfile) {
   }
 
   return { mount, render, set(v) { input = { ...input, ...v }; write(); } };
+}
+
+// ---------- 내 돈으로 살 수 있는 단지 찾기 (로드맵 24번, 계산은 lib/finder.js·lib/loan.js) ----------
+// 조건과 직접 넣은 예산은 이 기기 브라우저에만 둔다. 측정·주소·동기화에 넣지 않고, 이 화면을 썼는지도 보내지 않는다
+const FIND_KEY = 'homeTrend.find';
+const FIND_ROWS = 20; // 지역을 펼쳤을 때 먼저 보여 줄 단지 수
+const FIND_SORTS = [['under', '이 가격 이하 거래 많은 순'], ['ratio', '이 가격 이하 비율 높은 순'], ['last', '이 가격 이하 최근 계약 순']];
+const findStore = {
+  get() {
+    let v = null;
+    try { v = JSON.parse(localStorage.getItem(FIND_KEY)); } catch (_) { /* 저장소 사용 불가·잘못된 값 */ }
+    const ok = (x, list, def) => (list.includes(x) ? x : def);
+    return {
+      band: ok(v?.band, ['all', ...window.Finder.BANDS.map((b) => b.id)], '84'),
+      scope: ok(v?.scope, ['all', '서울', '경기'], 'all'),
+      sort: ok(v?.sort, FIND_SORTS.map(([k]) => k), 'under'),
+      budget: Number.isFinite(v?.budget) && v.budget > 0 ? Math.round(v.budget) : null,
+    };
+  },
+  set(v) { try { localStorage.setItem(FIND_KEY, JSON.stringify(v)); } catch (_) { /* 저장 불가 */ } },
+  clear() { try { localStorage.removeItem(FIND_KEY); } catch (_) { /* 저장 불가 */ } },
+};
+const getFinder = () => (state.finder ||= api(STATIC ? 'data/finder.json' : '/api/finder').catch((e) => { state.finder = null; throw e; }));
+// 면적대 이름. 평 단위에서는 흔히 부르는 평형으로 적는다
+function bandName(id) {
+  const b = window.Finder.BANDS.find((x) => x.id === id);
+  if (b.rep) return isPy() ? `${pyType(b.rep)}평형 안팎` : `${b.rep}㎡ 안팎`;
+  const edge = id === 's' ? b.max : 85;
+  return `${isPy() ? `${pyType(edge)}평형` : `${edge}㎡`} ${id === 's' ? '이하' : '초과'}`;
+}
+
+async function viewFind(id) {
+  const Ln = window.Loan, Pf = window.Profile, Fd = window.Finder;
+  showLoading(`<h1>내 돈으로 살 수 있는 단지 찾기</h1>${skeleton()}`);
+  const [data, macro] = await Promise.all([getFinder(), getMacro(), getSupply()]);
+  if (isStale(id)) return;
+  destroyCharts();
+  const input = findStore.get();
+  const open = (state.findOpen ||= new Set()); // 펼친 지역 (이번 방문에서만)
+  const full = new Set(); // 단지를 모두 펼친 지역
+  // 금리·기타 비용은 '내 조건'의 '집값으로 계산'에 넣은 값을 같이 쓴다. 없으면 한국은행 평균 금리, 그것도 없으면 4%
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(CALC_KEY)) || {}; } catch (_) { /* 저장소 사용 불가 */ }
+  const macroRate = macro?.series?.find((x) => x.id === 'mortgageRate')?.points?.at(-1);
+  const rate = saved.rate ?? macroRate?.[1] ?? 4;
+  const rateFrom = saved.rate != null ? '내 조건에 넣은 값' : macroRate ? `한국은행 ${fmtYm(macroRate[0])} 평균` : '기본값';
+  const s = Pf.summary(profileStore.get());
+  const canCalc = s.supported && s.funds != null;
+  const optsFor = (code, over85) => ({ code, over85, rate, other: saved.other });
+  const maxMemo = new Map();
+  const myMax = (code, over85) => {
+    const k = `${code}|${over85}`;
+    if (!maxMemo.has(k)) maxMemo.set(k, canCalc ? Ln.maxBudget(s, optsFor(code, over85)) : null);
+    return maxMemo.get(k);
+  };
+  const limit = (code, over85) => input.budget ?? myMax(code, over85) ?? 0;
+  const inScope = () => state.meta.regions.filter((r) => input.scope === 'all' || r.group === input.scope);
+  const word = () => (input.budget ? '예산' : '가능가'); // 무엇을 기준으로 찾는지
+  const signed = (v) => (v == null ? '–' : `<span class="${v >= 0 ? 'down' : 'up'}">${v >= 0 ? fmtEok(v) : `${fmtEok(-v)} 부족`}</span>`);
+  const range = (a, b) => (a === b ? fmtEok(a) : `${fmtEok(a)} ~ ${fmtEok(b)}`);
+  const short = (name) => name.replace(/ \(.+\)/, '');
+
+  // 지역 규제와 면적(85㎡ 초과)에 따라 가능가가 다를 수 있어, 값이 같은 것끼리 묶어 보여 준다
+  function limitCards() {
+    const over = input.band === 'all' ? [false, true] : [Fd.isOver85(input.band)];
+    const regs = [true, false].map((reg) => [reg, inScope().find((r) => Ln.isRegulated(r.code) === reg)]).filter(([, r]) => r);
+    const byRegion = regs.map(([reg, r]) => over.map((o) => ({ reg, over85: o, code: r.code, price: myMax(r.code, o) })));
+    const same = (a, b) => a.every((x, i) => x.price === b[i].price);
+    const rows = byRegion.length === 2 && same(byRegion[0], byRegion[1]) ? byRegion[0].map((x) => ({ ...x, reg: null })) : byRegion.flat();
+    const list = rows.filter((x, i) => !rows.some((y, k) => k < i && y.reg === x.reg && y.price === x.price));
+    return list.map((x) => {
+      const mixed = over.length > 1 && list.filter((y) => y.reg === x.reg).length > 1;
+      const label = [regs.length > 1 && x.reg != null && (x.reg ? '규제지역' : '비규제지역'), mixed && (x.over85 ? '85㎡ 초과' : '85㎡ 이하')].filter(Boolean).join(' · ');
+      const r = x.price ? Ln.evaluate(s, { ...optsFor(x.code, x.over85), price: x.price }) : null;
+      return `<div class="kpi"><div class="label">최대 매수 가능가${label ? ` · ${label}` : ''}</div><div class="value num">${x.price ? fmtEok(x.price) : '없음'}</div>
+        <div class="hint">${r ? `대출 ${fmtEok(r.loan)} (${BINDING[r.binding]} 한도) · 필요 현금 ${fmtEok(r.need)} · ${fmtEok(r.left)} 남음` : '지금 자금으로는 1천만 원짜리도 어려워요'}</div></div>`;
+    }).join('');
+  }
+  function budgetHtml() {
+    const why = s.empty ? '내 조건에 자금·소득·주택 수를 넣으면 최대 매수 가능가를 계산해요.'
+      : !s.supported ? '최대 매수 가능가는 무주택 실거주 매수만 계산해요. 내 조건의 주택 수와 실거주 목적을 확인해 주세요.'
+        : s.funds == null ? '내 조건에 쓸 수 있는 자금을 넣으면 최대 매수 가능가를 계산해요.' : '';
+    const manual = input.budget ? `<div class="kpi"><div class="label">직접 넣은 예산 · 이 값으로 찾는 중</div><div class="value num">${fmtEok(input.budget)}</div><div class="hint">지역·면적과 관계없이 같은 가격을 써요</div></div>` : '';
+    return `${canCalc || manual ? `<div class="kpis find-kpis">${manual}${canCalc ? limitCards() : ''}</div>` : ''}
+      ${why ? `<p class="find-need">${why} <a href="#/me">내 조건 넣기 →</a>${input.budget ? '' : ' 또는 위에 예산을 직접 넣어 주세요.'}</p>` : ''}
+      ${canCalc && s.income == null ? '<p class="find-need">연소득이 없어 DSR 한도를 빼고 계산했어요. 실제 대출은 더 적을 수 있어요. <a href="#/me">내 조건 넣기 →</a></p>' : ''}
+      ${canCalc ? `<p class="muted pf-fine">1천만 원 단위로 필요 현금(매매가 − 대출 + 세금·비용)이 내 자금 ${fmtEok(s.funds)} 이하인 가장 높은 가격이에요. 대출 금리 ${rate}% (${rateFrom}). 참고값이며 실제 한도·금리는 금융기관 심사로 정해져요. 규칙 기준일 ${fmtDate(Ln.RULES.asOf)} · <a href="#/me">자세한 계산은 내 조건</a></p>` : ''}`;
+  }
+
+  const supplyText = (code) => {
+    const list = state.supply?.regions?.[code];
+    if (!list) return '';
+    const yms = list.map((x) => x.ym).sort();
+    return list.length ? `${list.reduce((a, x) => a + x.units, 0).toLocaleString()}세대 <small class="muted">(~${supplyYm(yms.at(-1))})</small>` : '없음';
+  };
+  const sorters = {
+    under: (a, b) => b.under - a.under,
+    ratio: (a, b) => b.under / b.total - a.under / a.total || b.under - a.under,
+    last: (a, b) => (b.lastUnder?.date || b.last).localeCompare(a.lastUnder?.date || a.last) || b.under - a.under,
+  };
+  const itemRow = (code, x) => {
+    const left = canCalc ? Ln.evaluate(s, { ...optsFor(code, Fd.isOver85(x.band)), price: x.midUnder }).left : null;
+    const on = watch.has(code, x.key);
+    return `<tr>
+      <td class="l"><a href="#/a/${code}/${encodeURIComponent(x.key)}" data-open="${esc(x.key)}" data-area="${x.area}">${esc(x.apt)}</a><div class="muted find-sub">${esc(x.dong)}${x.built ? ` · ${x.built}년` : ''} · ${fmtArea(x.area, true)}</div></td>
+      <td data-label="${word()} 이하 / 전체"><b>${x.under}</b> / ${x.total}건</td>
+      <td data-label="거래 가격 범위">${range(x.min, x.max)}</td>
+      <td data-label="마지막 계약">${fmtDate(x.last)}${isPartialDate(x.last) ? '<span class="muted">*</span>' : ''}</td>
+      <td data-label="${word()} 이하 마지막">${fmtEok(x.lastUnder.price)}<div class="muted find-sub">${fmtDate(x.lastUnder.date)}${isPartialDate(x.lastUnder.date) ? '*' : ''}</div></td>
+      <td data-label="필요 현금 여유">${signed(left)}<div class="muted find-sub">${fmtEok(x.midUnder)} 기준</div></td>
+      <td data-label=""><button type="button" class="star ${on ? 'on' : ''}" data-star="${esc(x.key)}" data-area="${x.area}" aria-pressed="${on}" aria-label="${esc(x.apt)} 관심단지에 저장" title="관심단지에 저장 (${fmtArea(x.area, true)}를 관심 평형으로)">★</button></td>
+    </tr>`;
+  };
+  function itemsHtml(r) {
+    const items = [...r.items].sort(sorters[input.sort]);
+    const shown = full.has(r.code) ? items : items.slice(0, FIND_ROWS);
+    return `<div class="table-wrap mcards"><table><thead><tr><th class="l">단지 · 가장 많이 거래된 면적</th><th>${word()} 이하 / 전체</th><th>거래 가격 범위</th><th>마지막 계약</th><th>${word()} 이하 마지막</th><th>필요 현금 여유</th><th></th></tr></thead>
+      <tbody>${shown.map((x) => itemRow(r.code, x)).join('')}</tbody></table></div>
+      ${shown.length < items.length ? `<button type="button" class="btn" data-more="${r.code}">${items.length - shown.length}개 더 보기</button>` : ''}
+      <p class="links find-links"><a href="#/r/${r.code}">${esc(short(regionOf(r.code).name))} 지역 화면 →</a></p>`;
+  }
+  let results = [];
+  function regionHtml(r) {
+    const zone = Ln.landPermitZone(r.code);
+    const cell = (label, v) => `<span><small>${label}</small>${v}</span>`;
+    return `<details class="card find-region" data-code="${r.code}" ${open.has(r.code) ? 'open' : ''}>
+      <summary><div class="find-name"><b>${esc(short(regionOf(r.code).name))}</b>
+          ${zone ? `<span class="tag high">토지거래허가 ~${fmtDate(zone.until)}</span>` : Ln.isRegulated(r.code) ? '<span class="tag">규제지역</span>' : ''}
+          ${data.missing.includes(r.code) ? '<span class="tag">일부 달 자료 누락</span>' : ''}</div>
+        <div class="find-stats num">
+          ${cell(`${word()} 이하 거래`, `<b>${r.under.toLocaleString()}</b> / ${r.total.toLocaleString()}건`)}
+          ${cell('단지', `<b>${r.aptsUnder}</b> / ${r.apts}곳`)}
+          ${cell('거래 가격 범위', range(r.min, r.max))}
+          ${cell('마지막 계약', fmtDate(r.last))}
+          ${state.supply ? cell('입주 예정 (추정)', supplyText(r.code)) : ''}
+        </div></summary>
+      <div class="find-items">${open.has(r.code) ? itemsHtml(r) : ''}</div></details>`;
+  }
+  function render() {
+    const out = document.getElementById('findOut');
+    document.getElementById('findBudget').innerHTML = budgetHtml();
+    if (!input.budget && !canCalc) { results = []; out.innerHTML = ''; return; }
+    const all = Fd.search(data, { band: input.band, codes: inScope().map((r) => r.code), limit });
+    results = all.filter((r) => r.under).sort(sorters[input.sort]);
+    const none = all.filter((r) => !r.under);
+    const sum = (k) => all.reduce((a, r) => a + r[k], 0);
+    const bandText = input.band === 'all' ? '모든 면적' : `전용 ${bandName(input.band)}`;
+    out.innerHTML = `<p class="lead">${fmtDate(data.from)}부터 ${bandText}에서 ${word()} 이하로 체결된 거래가 있었던 곳은 <b>${results.length}개 지역, ${sum('aptsUnder').toLocaleString()}개 단지</b>예요. <span class="muted">(전체 ${sum('total').toLocaleString()}건 중 ${sum('under').toLocaleString()}건)</span></p>
+      <p class="find-past"><b>지난 거래이며, 지금 살 수 있는 매물이 아니에요.</b> 현재 매물과 호가는 단지 화면의 링크에서 확인하세요.</p>
+      ${results.map(regionHtml).join('') || `<p class="card muted">이 조건으로는 ${word()} 이하로 체결된 거래가 없어요. 면적대나 지역을 넓혀 보세요.</p>`}
+      ${results.length && none.length ? `<p class="muted pf-fine">${word()} 이하 거래가 없던 지역: ${none.map((r) => `${esc(short(regionOf(r.code).name))}${data.missing.includes(r.code) ? ' (일부 달 자료 누락)' : ''}`).join(', ')}</p>` : ''}
+      <ul class="pf-notes muted">
+        <li>최근 ${data.months}개월과 이번 달의 중개거래 매매예요. 가족 간 저가 거래가 섞일 수 있는 직거래와 통매각 같은 일괄 거래는 뺐어요. 이번 달과 지난달은 신고가 끝나지 않아 거래가 더 늘 수 있어요 (*는 이번 달 계약).</li>
+        <li>필요 현금 여유는 그 단지의 ${word()} 이하 거래 중간값으로 산다고 볼 때 내 자금에서 필요 현금을 뺀 돈이에요. 층·동·수리 상태에 따라 실제 가격은 달라요.</li>
+        <li>토지거래허가구역은 계약 전에 허가를 받아야 하고 ${Ln.RULES.landPermit.residenceYears}년 실거주 의무가 있어요.</li>
+        ${state.supply ? `<li>입주 예정은 지역 전체의 분양·임대를 더한 추정치예요 (${fmtDate(state.supply.asOf)} 기준).</li>` : ''}
+      </ul>`;
+  }
+
+  const opt = (v, label, cur) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${label}</option>`;
+  app.innerHTML = `<h1>내 돈으로 살 수 있는 단지 찾기</h1>
+    <p class="pf-private">계산은 <b>이 기기의 브라우저에서만</b> 해요. 여기에 넣은 예산은 측정·주소·서버로 보내지 않아요.${isJ() ? ' 이 화면은 전세 보기에서도 매매 기준이에요.' : ''}</p>
+    <section class="card"><form id="findForm" class="pf-grid" autocomplete="off">
+      <label class="pf-field"><span>면적대 (전용)</span><select name="band">${Fd.BANDS.map((b) => opt(b.id, bandName(b.id), input.band)).join('')}${opt('all', '모든 면적', input.band)}</select></label>
+      <label class="pf-field"><span>지역</span><select name="scope">${opt('all', '서울 + 경기', input.scope)}${opt('서울', '서울', input.scope)}${opt('경기', '경기', input.scope)}</select></label>
+      <label class="pf-field"><span>예산 직접 넣기 ${tip('비워 두면 내 조건으로 계산한 최대 매수 가능가를 써요. 넣으면 모든 지역에 이 가격을 써요.')}</span><span class="pf-input"><input type="text" inputmode="numeric" name="budget" value="${input.budget ?? ''}" placeholder="비우면 내 조건으로 계산" autocomplete="off"><em>만원</em></span><small class="muted" id="findEok">${input.budget ? fmtEok(input.budget) : ''}</small></label>
+      <label class="pf-field"><span>정렬</span><select name="sort">${FIND_SORTS.map(([v, l]) => opt(v, l, input.sort)).join('')}</select></label>
+    </form><div id="findBudget"></div></section>
+    <div id="findOut"></div>`;
+  const form = document.getElementById('findForm');
+  form.addEventListener('submit', (e) => e.preventDefault());
+  form.addEventListener('input', (e) => {
+    const { name, value } = e.target;
+    if (name === 'budget') {
+      input.budget = Pf.normalize({ cash: value }).cash || null;
+      document.getElementById('findEok').textContent = input.budget ? fmtEok(input.budget) : '';
+    } else input[name] = value;
+    findStore.set(input);
+    full.clear();
+    render();
+  });
+  const out = document.getElementById('findOut');
+  // toggle은 버블링하지 않아 캡처로 받는다. 단지 표는 펼칠 때 그린다
+  out.addEventListener('toggle', (e) => {
+    const code = e.target.dataset?.code;
+    if (!code) return;
+    if (!e.target.open) { open.delete(code); return; }
+    open.add(code);
+    const box = e.target.querySelector('.find-items');
+    if (!box.innerHTML) box.innerHTML = itemsHtml(results.find((r) => r.code === code));
+  }, true);
+  out.addEventListener('click', (e) => {
+    const box = e.target.closest('.find-region');
+    if (!box) return;
+    const code = box.dataset.code, r = results.find((x) => x.code === code);
+    const more = e.target.closest('[data-more]'), star = e.target.closest('[data-star]'), link = e.target.closest('[data-open]');
+    if (more) { full.add(code); box.querySelector('.find-items').innerHTML = itemsHtml(r); }
+    // 단지 화면이 이 면적대에서 가장 많이 거래된 면적으로 열리게 한다
+    if (link) state.aptArea = { ...(state.aptArea || {}), [`${code}:${link.dataset.open}`]: link.dataset.area };
+    if (star) {
+      const x = r.items.find((i) => i.key === star.dataset.star && i.area === star.dataset.area);
+      const on = watch.toggle({ code, key: x.key, name: x.apt, jibun: x.jibun, region: regionOf(code).name, area: x.area });
+      // 같은 단지가 다른 면적대로도 나와 있으면 함께 바꾼다
+      box.querySelectorAll('[data-star]').forEach((b) => { if (b.dataset.star === x.key) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); } });
+    }
+  });
+  render();
 }
 
 initDeal();

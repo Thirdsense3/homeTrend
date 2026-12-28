@@ -2,13 +2,14 @@ require('./lib/env');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { getRange, cachedRange, monthRange, currentYm, mode } = require('./lib/data');
+const { getRange, cachedRange, cachedMonth, monthRange, currentYm, mode } = require('./lib/data');
 const an = require('./lib/analyze');
 const { pack } = require('./lib/pack');
 const { getMacro } = require('./lib/ecos');
 const { getReb } = require('./lib/reb');
 const policies = require('./lib/policies');
 const supply = require('./lib/supply');
+const finder = require('./lib/finder');
 const regions = require('./data/regions.json');
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -21,6 +22,7 @@ let macroCache = null;
 let rebCache = null;
 let rebLoading = null;
 let searchCache = null;
+let finderCache = null;
 
 const routes = [
   [/^\/api\/meta$/, async () => ({ mode: mode(), regions: regions.map(({ demoBase, ...r }) => r) })],
@@ -76,6 +78,19 @@ const routes = [
     return data;
   }],
 
+  // 단지 찾기 요약. 검색 목록처럼 받아 둔 캐시만 읽는다. 1시간 메모리에 둔다
+  [/^\/api\/finder$/, async () => {
+    if (finderCache && Date.now() - finderCache.at < 60 * 60 * 1000) return finderCache.data;
+    const from = finder.fromDate(monthRange(finder.MONTHS)), out = {};
+    for (const r of regions) {
+      const rows = [...(await cachedRange('trade', r.code, finder.MONTHS)).rows, ...await cachedMonth('trade', r.code, currentYm())];
+      out[r.code] = finder.summarize(an.markBulk(rows).filter((t) => !t.bulk), from);
+    }
+    const data = finder.file(out, { from, partial: currentYm() });
+    finderCache = { at: Date.now(), data };
+    return data;
+  }],
+
   // 정책 자료 (data/policies.json). 고친 내용이 바로 보이게 매번 읽고 검사한다
   [/^\/api\/policies$/, async () => policies.validate(JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'policies.json'), 'utf8')), regions)],
 
@@ -103,7 +118,7 @@ function notFound(msg = 'not found') {
 
 function serveStatic(res, pathname) {
   // 분석 모듈은 서버와 브라우저가 같은 파일을 쓴다
-  const shared = ['/analyze.js', '/complexes.js', '/profile.js', '/vault.js', '/loan.js'].includes(pathname);
+  const shared = ['/analyze.js', '/complexes.js', '/profile.js', '/vault.js', '/loan.js', '/finder.js'].includes(pathname);
   const file = shared
     ? path.join(__dirname, 'lib', path.basename(pathname))
     : path.normalize(path.join(PUBLIC, pathname === '/' ? 'index.html' : pathname));

@@ -5,6 +5,7 @@
 require('../lib/env');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 const { getMonth, hasMonth, monthRange, currentYm, mode, pool } = require('../lib/data');
 const an = require('../lib/analyze');
 const { pack } = require('../lib/pack');
@@ -16,6 +17,7 @@ const ch = require('../lib/changes');
 const { kstNow } = require('../lib/kst');
 const policies = require('../lib/policies');
 const supply = require('../lib/supply');
+const finder = require('../lib/finder');
 const regions = require('../data/regions.json');
 
 const ROOT = path.join(__dirname, '..');
@@ -111,6 +113,7 @@ function write(rel, data) {
   const search = {};
   const olderCovered = {};
   const panels = [];
+  const finderFrom = finder.fromDate(yms), finderRegions = {}, finderMissing = [];
   await pool(regions, 2, async (r) => {
     const [tradeMonths, rentMonths] = [await fetchAll('trade', r.code, [...yms, partialYm]), await fetchAll('rent', r.code, [...yms, partialYm])];
     // all: 이번 달 포함 (이력·변화·지역 데이터 파일), trades: 완성된 달까지 (지표·예측). 지표 쪽 실패 판정도 완성된 달만 본다
@@ -125,6 +128,9 @@ function write(rel, data) {
     olderCovered[r.code] = older.yms.length;
     bytes += write(`data/region/${r.code}.json`, pack([...older.yms, ...yms], [...older.trades, ...all], [...older.rents, ...allRents]));
     search[r.code] = an.searchEntries(trades);
+    // 단지 찾기 요약 (로드맵 24번): 최근 6개월 + 이번 달 매매. 일괄 거래는 다른 지표처럼 뺀다
+    finderRegions[r.code] = finder.summarize(an.markBulk(all).filter((t) => !t.bulk), finderFrom);
+    if (tradeMonths.slice(-finder.MONTHS - 1).some((m) => !m.ok)) finderMissing.push(r.code);
     // 지표(고점·장기 평균 거래량)는 받은 기간 전체로 계산하고, 스파크라인·궤적용 시계열만 잘라 보낸다
     const { series, indicators } = an.regionSummary(yms, trades, rents);
     indicators.candidate = failed ? null : an.candidateScore(indicators, series);
@@ -180,6 +186,8 @@ function write(rel, data) {
   console.log(`입주 예정: ${supplyData.asOf} 기준, 추적 지역 ${supplyData.kept}행 (그 밖 ${supplyData.dropped}행 제외)`);
   // 전체 단지 검색 목록 (상단 검색창)
   write('data/search.json', { v: 1, regions: search });
+  const finderSize = write('data/finder.json', finder.file(finderRegions, { from: finderFrom, partial: partialYm, missing: finderMissing }));
+  console.log(`단지 찾기 요약: ${finderFrom}부터, ${(finderSize / 1024).toFixed(0)}KB (gzip ${(zlib.gzipSync(fs.readFileSync(path.join(DIST, 'data/finder.json'))).length / 1024).toFixed(0)}KB)`);
   // 수집 누락은 완성된 달만 (이번 달 실패는 지표·예측에 영향이 없다). 이번 달 실패는 meta.partial.missing으로 따로 알린다
   const missing = failures.filter((f) => f.ym !== partialYm).map(({ code, kind, ym }) => `${code}/${kind}/${ym}`);
   write('data/forecasts.json', forecast.buildForecasts(panels, { source: mode(), missing }));
@@ -230,6 +238,7 @@ function write(rel, data) {
   fs.copyFileSync(path.join(ROOT, 'lib', 'profile.js'), path.join(DIST, 'profile.js'));
   fs.copyFileSync(path.join(ROOT, 'lib', 'vault.js'), path.join(DIST, 'vault.js'));
   fs.copyFileSync(path.join(ROOT, 'lib', 'loan.js'), path.join(DIST, 'loan.js'));
+  fs.copyFileSync(path.join(ROOT, 'lib', 'finder.js'), path.join(DIST, 'finder.js'));
   const html = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8')
     .replace('<script src="analyze.js"></script>', '<script>window.HT_STATIC = true;</script>\n  <script src="analyze.js"></script>');
   write('index.html', html);
