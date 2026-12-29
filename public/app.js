@@ -4012,7 +4012,7 @@ function profileCalc(Ln, Pf, getProfile) {
     out.querySelectorAll('details[data-open]').forEach((d) => { d.open = open.includes(d.dataset.open); });
   }
 
-  const jeonseHint = () => (input.jeonse ? `${fmtEok(input.jeonse)}${input.jeonseRef ? ` · 최근 전세 ${input.jeonseRef.n}건 중위, 마지막 ${fmtDate(input.jeonseRef.date)}` : ''}` : '');
+  const jeonseHint = () => (input.jeonse ? `${fmtEok(input.jeonse)}${input.jeonseRef ? ` · 최근 전세 ${input.jeonseRef.n}건 중위, 마지막 ${fmtDate(input.jeonseRef.date)}` : ''}` : '전세와 비교하고 싶을 때만 넣어요');
 
   function mount(target) {
     el = target;
@@ -4022,7 +4022,7 @@ function profileCalc(Ln, Pf, getProfile) {
       <div class="pf-grid">
         <label class="pf-field"><span>지역</span><select name="code">${['서울', '경기'].map((g) => `<optgroup label="${g}">${regions.filter((x) => x.group === g).map((x) => `<option value="${x.code}" ${x.code === input.code ? 'selected' : ''}>${esc(x.name)}${Ln.isRegulated(x.code) ? ' · 규제지역' : ''}</option>`).join('')}</optgroup>`).join('')}</select></label>
         <label class="pf-field"><span>집값 (매매가)</span><span class="pf-input"><input type="text" inputmode="numeric" name="price" value="${input.price ?? ''}" placeholder="0" autocomplete="off"><em>만원</em></span><small class="muted" data-eok="price">${input.price ? fmtEok(input.price) : ''}</small></label>
-        <label class="pf-field"><span>비교할 전세 보증금</span><span class="pf-input"><input type="text" inputmode="numeric" name="jeonse" value="${input.jeonse ?? ''}" placeholder="0" autocomplete="off"><em>만원</em></span><small class="muted" data-eok="jeonse">${jeonseHint()}</small></label>
+        <label class="pf-field"><span>비교할 전세 보증금 (선택)</span><span class="pf-input"><input type="text" inputmode="numeric" name="jeonse" value="${input.jeonse ?? ''}" placeholder="0" autocomplete="off"><em>만원</em></span><small class="muted" data-eok="jeonse">${jeonseHint()}</small></label>
       </div>
       ${pfCheck('over85', '전용 85㎡보다 큰 집', input.over85, '85㎡를 넘으면 농어촌특별세가 붙고, 디딤돌 대출을 받을 수 없어요.')}
       <details class="pf-more" ${input.rate != null || input.other != null || input.jeonseRate != null || input.repay !== 'level' ? 'open' : ''}><summary>금리·상환 방식·비용 바꾸기</summary><div class="pf-grid">
