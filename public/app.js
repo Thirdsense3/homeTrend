@@ -116,10 +116,11 @@ function unpack(p, months, code) {
   }));
   const trades = tradeRows.filter((t) => !t.partial), partial = tradeRows.filter((t) => t.partial);
   // 전세도 같다: 이번 달 전세는 partialRents로 떼어 전세 보기 단지 화면의 목록에만 쓴다
-  const rentRows = p.j.filter((r) => r[1] >= from).map(([i, d, a, floor, deposit, source]) => ({
+  const rentRows = p.j.filter((r) => r[1] >= from).map(([i, d, a, floor, deposit, source, lease, prev]) => ({
     dong: apts[i][0], apt: apts[i][1], built: apts[i][2], jibun: apts[i][3],
     sourceApt: p.names?.[source] || apts[i][1],
     date: dateStr(d), area: a / 100, floor, deposit, monthly: 0, partial: d > to,
+    lease: lease === 1 ? '신규' : lease >= 2 ? '갱신' : '', renewRight: lease === 3, prev: prev || 0,
   }));
   const rents = rentRows.filter((r) => !r.partial), partialRents = rentRows.filter((r) => r.partial);
   return { yms, trades: A.normalizeRows(code, trades), partial: A.normalizeRows(code, partial), rents: A.normalizeRows(code, rents), partialRents: A.normalizeRows(code, partialRents) };
@@ -913,7 +914,9 @@ function aptChart(sel, allTrades, allJeonse, L = '매매', pols = []) {
   const ohlc = (ps) => { if (!ps?.length) return null; const ys = ps.map((p) => p.y); return { open: ys[0], close: ys[ys.length - 1], high: Math.max(...ys), low: Math.min(...ys) }; };
   const byMonth = (pts) => { const m = new Map(); pts.forEach((p) => { if (!m.has(p.ym)) m.set(p.ym, []); m.get(p.ym).push(p); }); return m; };
   const apply = () => {
-    shownT = tradePts.filter((p) => o.low || !low(p));
+    // 신규·갱신 고르기는 전세 보기에만 있다
+    const want = L === '전세' && o.lease && o.lease !== 'all' ? o.lease : null;
+    shownT = tradePts.filter((p) => (o.low || !low(p)) && (!want || A.leaseOf(p.t) === want));
     shownJ = o.jeonse ? jeonsePts.filter((p) => o.low || !low(p)) : [];
     const mt = byMonth(shownT), mj = byMonth(shownJ);
     const dots = o.mode === 'dots';
@@ -1007,6 +1010,7 @@ function aptChart(sel, allTrades, allJeonse, L = '매매', pols = []) {
         ${row('층 · 전용', `${t.floor}층 · ${fmtArea(t.area)}`)}
         ${dot.kind === L ? row('평당가', fmtMan(dot.y / (t.area / PYEONG))) : ''}
         ${dot.kind === L && t.kind ? row('거래 유형', esc(t.kind)) : ''}
+        ${dot.kind === '전세' ? row('계약', leaseText(t)) : ''}
         ${dot.kind === L && m ? row('6개월 이동평균 대비', delta(dot.y / m - 1)) : ''}
         ${dot.kind === L && dot.prevTop ? row(L === '매매' ? '직전 최고가 대비' : '직전 최고 보증금 대비', `${delta(dot.y / dot.prevTop - 1)} <span class="muted">${fmtEok(dot.prevTop)}</span>`) : ''}
         ${L === '매매' && dot.kind === '전세' && m ? row('매매 이동평균 대비 (전세가율)', fmtPct(dot.y / m, 0)) : ''}
@@ -1096,6 +1100,12 @@ function aptChart(sel, allTrades, allJeonse, L = '매매', pols = []) {
     openCard(null);
     app.querySelectorAll('#apMode button').forEach((x) => x.classList.toggle('on', x === btn));
     apply(); showHead(null);
+  }));
+  app.querySelectorAll('#apLease button').forEach((btn) => btn.addEventListener('click', () => {
+    o.lease = btn.dataset.m;
+    app.querySelectorAll('#apLease button').forEach((x) => x.classList.toggle('on', x === btn));
+    apply(); showHead(null);
+    openCard(pinned?.dot && shownT.includes(pinned.dot) ? pinned : null);
   }));
   app.querySelectorAll('#apToggle button').forEach((btn) => btn.addEventListener('click', () => {
     const k = btn.dataset.s;
@@ -2072,7 +2082,46 @@ function regionJeonseTop(region, ind) {
       <div class="kpi"><div class="label">고점 이후 저점 대비</div><div class="value num">${delta(j.fromLow)}</div><div class="hint">${j.lowYm ? `저점 ${fmtYm(j.lowYm)} · ${fmtMan(j.low)}` : '현재가 고점'}</div></div>
       <div class="kpi"><div class="label">월 전세 거래 (최근 3개월)</div><div class="value num">${j.volRecent ?? '–'}건</div><div class="hint">${volBase(j)} 대비 ${delta(j.volVsAvg, 0)} · 직전 3개월 ${delta(j.volChg, 0)}</div></div>
       <div class="kpi"><div class="label">전세가율 (최근 6개월)</div><div class="value num">${fmtPct(ind.jeonseRatio, 0)}</div><div class="hint">평당 전세가 ÷ 평당 매매가 · 매매 ${fmtMan(ind.current)}</div></div>
+      ${ind.lease?.ratio != null ? `<div class="kpi"><div class="label">신규 계약만 본 전세가율 ${tip(`${LEASE_HELP} 신규 계약만의 평당 전세가를 같은 기간 평당 매매가로 나눴어요.`)}</div><div class="value num">${fmtPct(ind.lease.ratio, 0)}</div><div class="hint">최근 6개월 신규 ${ind.lease.fresh.toLocaleString()} · 갱신 ${ind.lease.renew.toLocaleString()} · 구분 없음 ${ind.lease.unknown.toLocaleString()}건</div></div>` : ''}
     </div>`;
+}
+
+// ---------- 전세 신규·갱신 (로드맵 17번) ----------
+const LEASE_NAMES = { fresh: '신규', renew: '갱신', unknown: '구분 없음' };
+const LEASE_HELP = '신규는 새로 맺은 계약, 갱신은 살던 집을 이어서 계약한 거예요. 갱신요구권을 쓰면 이전 보증금에서 5%까지만 올릴 수 있어서 갱신 보증금은 지금 새로 구하는 전세보다 낮을 수 있어요. 2021년 6월 임대차 신고제부터 채워지는 값이고, 그 전 계약과 구분이 신고되지 않은 계약은 \'구분 없음\'이에요.';
+const LEASE_TH = '<th class="l">계약</th>';
+// 갱신이면 이전 보증금과 견준 변화까지. 이전 계약에 월세가 있었으면 이전 보증금이 없다
+const leaseText = (t) => {
+  if (!t.lease) return '<span class="muted">구분 없음</span>';
+  if (t.lease === '신규') return '신규';
+  return `갱신${t.renewRight ? ' <span class="muted">(요구권)</span>' : ''}${t.prev ? ` <span class="muted">${fmtEok(t.prev)}에서</span> ${t.deposit === t.prev ? '그대로' : delta(t.deposit / t.prev - 1)}` : ''}`;
+};
+const leaseCell = (t) => `<td class="l lease">${leaseText(t)}</td>`;
+// '신규 2 · 갱신 1'
+const leaseMix = (rows) => Object.entries(LEASE_NAMES).map(([id, name]) => [name, rows.filter((t) => A.leaseOf(t) === id).length]).filter(([, n]) => n).map(([name, n]) => `${name} ${n}`).join(' · ');
+
+// 단지 한 면적의 최근 전세를 신규·갱신으로 나눈 카드
+function leaseCard(sum, area) {
+  if (!sum.n) return '';
+  const { fresh, renew, unknown } = sum.groups, few = sum.sale.n < 3;
+  const lead = !fresh.n && !renew.n
+    ? `최근 ${sum.months}개월 계약 ${sum.n}건에는 신규·갱신 구분이 없어요.`
+    : sum.gap == null
+    ? `최근 ${sum.months}개월에 신규 ${fresh.n}건, 갱신 ${renew.n}건이에요. ${fresh.n && renew.n ? '한쪽이 3건보다 적어 차이는 계산하지 않았어요.' : ''}`
+    : Math.abs(sum.gap) < 0.01
+      ? '신규와 갱신 보증금이 거의 같아요.'
+      : `신규 계약 보증금이 갱신보다 ${fmtEok(Math.abs(fresh.median - renew.median))} (${pctSpan(sum.gap, 0)}) ${sum.gap > 0 ? '높아요' : '낮아요'}.`;
+  const raise = sum.raise == null ? '' : ` 갱신은 이전 보증금${Math.abs(sum.raise) < 0.001 ? '을 보통 그대로 뒀어요' : `에서 보통 ${pctSpan(sum.raise)} ${sum.raise > 0 ? '올렸어요' : '내렸어요'}`}(중간값).`;
+  const line = (id, g) => (g.n ? `<tr><td class="l"><b>${LEASE_NAMES[id]}</b></td><td>${g.n}건</td>
+      <td>${g.median != null ? `<b>${fmtEok(g.median)}</b>` : `<span class="muted">${g.rows.map((t) => fmtEok(t.deposit)).join(', ')}</span>`}</td>
+      <td>${g.median == null ? '–' : g.min === g.max ? fmtEok(g.min) : `${fmtEok(g.min)}~${fmtEok(g.max)}`}</td>
+      <td>${g.ratio != null ? fmtPct(g.ratio, 0) : '–'}</td><td>${g.last.slice(2).replace(/-/g, '.')}</td></tr>` : '');
+  return `<div class="card table-wrap" id="leaseCard"><h2>신규·갱신 계약 비교 <span class="muted" style="font-size:12px;font-weight:400">${fmtArea(area)} · 최근 ${sum.months}개월</span> ${tip(LEASE_HELP)}</h2>
+    <p class="lease-lead">${lead}${raise}</p>
+    <table><thead><tr><th class="l">계약</th><th>건수</th><th>중간값</th><th>범위</th><th>전세가율</th><th>마지막 계약</th></tr></thead><tbody>${line('fresh', fresh)}${line('renew', renew)}${line('unknown', unknown)}</tbody></table>
+    <p class="muted" style="font-size:12px;margin:8px 0 0">${few
+      ? `같은 기간 매매가 ${sum.sale.n}건뿐이라 전세가율은 계산하지 않았어요.`
+      : `전세가율은 같은 기간 매매 ${sum.sale.n}건의 중간값 ${fmtEok(sum.sale.median)}(직거래 제외, 마지막 ${sum.sale.last.slice(2).replace(/-/g, '.')})과 견준 값이에요.`} 이번 달에 신고된 계약도 들어 있어요. 3건이 안 되면 중간값 대신 보증금을 그대로 적어요.</p></div>`;
 }
 
 async function viewRegion(code, id) {
@@ -2540,8 +2589,8 @@ async function viewApt(code, key, id) {
           <div class="card table-wrap"><h2>최근 매매</h2><table><thead><tr><th class="l">계약일</th><th>층</th><th>거래가</th><th>평당가</th><th class="l">유형</th></tr></thead><tbody>
             ${cur.slice().reverse().map((t) => `<tr${t.bulk ? ' class="muted"' : ''}><td class="l">${t.date.slice(2).replace(/-/g, '.')}</td><td>${t.floor}</td><td>${fmtEok(t.price)}</td><td>${fmtMan(t.price / (t.area / PYEONG))}</td><td class="l muted">${partialTag} ${esc(t.kind)}${t.bulk ? ` · <span class="tag" title="같은 날 직거래 ${BULK_HINT}">일괄</span>` : ''}</td></tr>`).join('')}
           </tbody></table></div>
-          <div class="card table-wrap"><h2>최근 전세</h2><table><thead><tr><th class="l">계약일</th><th>층</th><th>보증금</th><th class="l">원본 명칭</th></tr></thead><tbody>
-            ${jeonse.slice(-25).reverse().map((t) => `<tr><td class="l">${t.date.slice(2).replace(/-/g, '.')}</td><td>${t.floor}</td><td>${fmtEok(t.deposit)}</td><td class="l muted">${esc(t.sourceApt || t.apt)}</td></tr>`).join('') || '<tr><td class="l muted" colspan="4">전세 거래 없음</td></tr>'}
+          <div class="card table-wrap"><h2>최근 전세</h2><table><thead><tr><th class="l">계약일</th><th>층</th><th>보증금</th>${LEASE_TH}<th class="l">원본 명칭</th></tr></thead><tbody>
+            ${jeonse.slice(-25).reverse().map((t) => `<tr><td class="l">${t.date.slice(2).replace(/-/g, '.')}</td><td>${t.floor}</td><td>${fmtEok(t.deposit)}</td>${leaseCell(t)}<td class="l muted">${esc(t.sourceApt || t.apt)}</td></tr>`).join('') || '<tr><td class="l muted" colspan="5">전세 거래 없음</td></tr>'}
           </tbody></table></div>
         </div>`;
       return;
@@ -2563,7 +2612,7 @@ async function viewApt(code, key, id) {
         <div class="kpi"><div class="label">최근 시세 (최근 3건 중위)</div><div class="value num">${fmtEok(recent)}</div><div class="hint">마지막 ${last ? `${last.date.slice(2).replace(/-/g, '.')} · ${last.floor}층 ${fmtEok(last.price)}` : '해당 기간 매매 거래 없음'}${recent ? ` · <a href="#/me/${code}/${Math.round(recent)}/${areaSel}${jCalc}">내 조건으로 계산</a>` : ''}</div></div>
         <div class="kpi"><div class="label">기간 내 최고가</div><div class="value num">${fmtEok(max?.price)}</div><div class="hint">${max ? `${max.date.slice(2).replace(/-/g, '.')} · ${max.floor}층` : '해당 기간 매매 거래 없음'}</div></div>
         <div class="kpi"><div class="label">최고가 대비</div><div class="value num">${delta(recent && max ? recent / max.price - 1 : null)}</div><div class="hint">6개월 이동평균 3개월 변화 ${delta(ind.chg3m)}</div></div>
-        <div class="kpi"><div class="label">전세 시세</div><div class="value num">${fmtEok(jRecent)}</div><div class="hint">전세가율 ${fmtPct(ind.jeonseRatio, 0)} · 갭 ${jRecent && recent ? fmtEok(recent - jRecent) : '–'}</div></div>
+        <div class="kpi"><div class="label">전세 시세</div><div class="value num">${fmtEok(jRecent)}</div><div class="hint">전세가율 ${fmtPct(ind.jeonseRatio, 0)} · 갭 ${jRecent && recent ? fmtEok(recent - jRecent) : '–'}${jeonse.length ? `<br>최근 ${Math.min(5, jeonse.length)}건: ${leaseMix(jeonse.slice(-5))}` : ''}</div></div>
         <div class="kpi"><div class="label">단지 국면</div><div class="value" style="font-size:16px;margin-top:6px">${phaseChip(ind.phase)}</div><div class="hint">거래가 적은 단지는 지역 국면도 함께 보세요</div></div>
       </div>
       <div class="card">
@@ -2591,8 +2640,8 @@ async function viewApt(code, key, id) {
         <div class="card table-wrap"><h2>최근 매매</h2>${cur.length ? `<p class="muted" style="font-size:12px;margin:0 0 8px">${PARTIAL_HELP}</p>` : ''}<table><thead><tr><th class="l">계약일</th><th>층</th><th>거래가</th><th>평당가</th><th class="l">유형</th></tr></thead><tbody>
           ${[...all.slice(-25), ...cur].reverse().map((t) => `<tr${t.bulk ? ' class="muted"' : ''}><td class="l">${t.date.slice(2).replace(/-/g, '.')}</td><td>${t.floor}</td><td>${fmtEok(t.price)}</td><td>${fmtMan(t.price / (t.area / PYEONG))}</td><td class="l muted">${t.partial ? `${partialTag} ` : ''}${esc(t.kind)}${t.sourceApt && t.sourceApt !== apt.name ? ` · ${esc(t.sourceApt)}` : ''}${t.bulk ? ` · <span class="tag" title="같은 날 직거래 ${BULK_HINT}">일괄</span>` : ''}</td></tr>`).join('')}
         </tbody></table></div>
-        <div class="card table-wrap"><h2>최근 전세</h2><table><thead><tr><th class="l">계약일</th><th>층</th><th>보증금</th><th class="l">원본 명칭</th></tr></thead><tbody>
-          ${jeonse.slice(-25).reverse().map((t) => `<tr><td class="l">${t.date.slice(2).replace(/-/g, '.')}</td><td>${t.floor}</td><td>${fmtEok(t.deposit)}</td><td class="l muted">${esc(t.sourceApt || t.apt)}</td></tr>`).join('') || '<tr><td class="l muted" colspan="4">전세 거래 없음</td></tr>'}
+        <div class="card table-wrap"><h2>최근 전세</h2><table><thead><tr><th class="l">계약일</th><th>층</th><th>보증금</th>${LEASE_TH}<th class="l">원본 명칭</th></tr></thead><tbody>
+          ${jeonse.slice(-25).reverse().map((t) => `<tr><td class="l">${t.date.slice(2).replace(/-/g, '.')}</td><td>${t.floor}</td><td>${fmtEok(t.deposit)}</td>${leaseCell(t)}<td class="l muted">${esc(t.sourceApt || t.apt)}</td></tr>`).join('') || '<tr><td class="l muted" colspan="5">전세 거래 없음</td></tr>'}
         </tbody></table></div>
       </div>`;
 
@@ -2606,8 +2655,8 @@ async function viewApt(code, key, id) {
     if (!jeonse.length) {
       el.innerHTML = cur.length
         ? `<p class="card muted">이 평형은 이번 달(신고 진행 중) 전세 ${cur.length}건만 있어요. ${PARTIAL_HELP}</p>
-          <div class="card table-wrap"><h2>최근 전세</h2><table><thead><tr><th class="l">계약일</th><th>층</th><th>보증금</th><th>평당 전세가</th><th class="l">원본 명칭</th></tr></thead><tbody>
-            ${cur.slice().reverse().map((t) => `<tr><td class="l">${t.date.slice(2).replace(/-/g, '.')}</td><td>${t.floor}</td><td>${fmtEok(t.deposit)}</td><td>${fmtMan(t.deposit / (t.area / PYEONG))}</td><td class="l muted">${partialTag} ${esc(t.sourceApt || t.apt)}</td></tr>`).join('')}
+          <div class="card table-wrap"><h2>최근 전세</h2><table><thead><tr><th class="l">계약일</th><th>층</th><th>보증금</th>${LEASE_TH}<th>평당 전세가</th><th class="l">원본 명칭</th></tr></thead><tbody>
+            ${cur.slice().reverse().map((t) => `<tr><td class="l">${t.date.slice(2).replace(/-/g, '.')}</td><td>${t.floor}</td><td>${fmtEok(t.deposit)}</td>${leaseCell(t)}<td>${fmtMan(t.deposit / (t.area / PYEONG))}</td><td class="l muted">${partialTag} ${esc(t.sourceApt || t.apt)}</td></tr>`).join('')}
           </tbody></table></div>`
         : `<p class="card muted">이 평형은 조회 기간에 전세 거래가 없어요. 다른 평형을 고르거나 조회 기간을 늘려 보세요. 위에서 매매로 바꾸면 매매 거래를 볼 수 있어요.</p>`;
       return;
@@ -2619,23 +2668,30 @@ async function viewApt(code, key, id) {
     const max = jeonse.reduce((a, b) => (b.deposit > a.deposit ? b : a));
     const last = jeonse[jeonse.length - 1];
     const dd = (date) => date.slice(2).replace(/-/g, '.');
+    // 일괄 계약은 단지 전체에서 같은 날 몰린 건수로 가린 뒤 이 면적만 남긴다
+    const inArea = (t) => !t.bulk && A.areaKey(t.area) === areaSel;
+    const lease = A.leaseSummary(
+      A.markBulk([...d.rents, ...d.partialRents].filter(A.isJeonse), () => true).filter(inArea),
+      [...d.trades, ...d.partial].filter((t) => inArea(t) && t.kind !== '직거래'));
     el.innerHTML = `
       <p class="muted">${SALE_ONLY_NOTE}</p>
       <div class="kpis">
-        <div class="kpi"><div class="label">최근 전세 (최근 3건 중위)</div><div class="value num">${fmtEok(recent)}</div><div class="hint">마지막 ${dd(last.date)} · ${last.floor}층 ${fmtEok(last.deposit)}</div></div>
+        <div class="kpi"><div class="label">최근 전세 (최근 3건 중위)</div><div class="value num">${fmtEok(recent)}</div><div class="hint">마지막 ${dd(last.date)} · ${last.floor}층 ${fmtEok(last.deposit)}<br>${leaseMix(jeonse.slice(-3))}</div></div>
         <div class="kpi"><div class="label">기간 내 최고 보증금</div><div class="value num">${fmtEok(max.deposit)}</div><div class="hint">${dd(max.date)} · ${max.floor}층</div></div>
         <div class="kpi"><div class="label">최고 보증금 대비</div><div class="value num">${delta(recent / max.deposit - 1)}</div><div class="hint">6개월 이동평균 3개월 변화 ${delta(jind.chg3m)}</div></div>
         <div class="kpi"><div class="label">전세가율</div><div class="value num">${fmtPct(ind.jeonseRatio, 0)}</div><div class="hint">매매 최근 3건 중위 ${fmtEok(sRecent)} · 갭 ${recent && sRecent ? fmtEok(sRecent - recent) : '–'}</div></div>
       </div>
+      ${leaseCard(lease, areaSel)}
       <div class="card">
         <div class="tv-head">
-          <div class="tv-label">${fmtArea(areaSel)} 전세가 <span class="muted">6개월 이동평균</span> ${tip('점 하나가 전세 실거래 1건이에요. 점을 누르면 그 거래의 상세 정보가 나오고, 카드에서 기준으로 잡으면 다른 거래·시점의 등락률을 보여줘요. 월봉은 그 달 첫 거래→마지막 거래가 몸통, 최저~최고가 꼬리예요. 아래 칸은 월별 전세 건수. 1~3층을 끄면 점·월봉·건수에서만 빠지고 이동평균은 그대로예요.')}</div>
+          <div class="tv-label">${fmtArea(areaSel)} 전세가 <span class="muted">6개월 이동평균</span> ${tip('점 하나가 전세 실거래 1건이에요. 점을 누르면 그 거래의 상세 정보가 나오고, 카드에서 기준으로 잡으면 다른 거래·시점의 등락률을 보여줘요. 월봉은 그 달 첫 거래→마지막 거래가 몸통, 최저~최고가 꼬리예요. 아래 칸은 월별 전세 건수. 신규만·갱신만을 고르거나 1~3층을 끄면 점·월봉·건수에서만 빠지고 이동평균은 그대로예요.')}</div>
           <div class="tv-value num" id="apValue"></div>
           <div class="tv-sub num" id="apSub"></div>
         </div>
         <div class="row tv-ctrl">
           ${rangeSeg('apRange', sel.series.length)}
           <div class="seg" id="apMode">${[['dots', '실거래'], ['candle', '월봉']].map(([m, l]) => `<button data-m="${m}" class="${state.ap.mode === m ? 'on' : ''}">${l}</button>`).join('')}</div>
+          <div class="seg" id="apLease" role="group" aria-label="차트에 보일 계약">${[['all', '모든 계약'], ['fresh', '신규만'], ['renew', '갱신만']].map(([m, l]) => `<button data-m="${m}" class="${(state.ap.lease || 'all') === m ? 'on' : ''}">${l}</button>`).join('')}</div>
           <span class="spacer"></span>
           <div class="chips" id="apToggle">
             <span class="chip-static"><i id="apSwatch"></i>전세 6개월 이동평균</span>
@@ -2647,8 +2703,8 @@ async function viewApt(code, key, id) {
         <div class="tv-stage"><div class="tv-box" id="ap"></div><div class="tv-pop" id="apPop" hidden></div></div>
         <p class="muted tv-note">점이나 월봉을 누르면 상세 정보가 나와요${cur.length ? ` · 이번 달 전세 ${cur.length}건은 신고 진행 중이라 차트·시세에 넣지 않았어요 (아래 최근 전세에 표시)` : ''}${pols.length ? policyNote(code) : ''}</p>
       </div>
-      <div class="card table-wrap"><h2>최근 전세</h2>${rentMissing(code) ? '<p class="muted" style="font-size:12px">이번 달 전세를 이번 갱신에서 받지 못해 지난달까지만 보여요.</p>' : ''}<table><thead><tr><th class="l">계약일</th><th>층</th><th>보증금</th><th>평당 전세가</th><th class="l">원본 명칭</th></tr></thead><tbody>
-        ${[...jeonse.slice(-40), ...cur].reverse().map((t) => `<tr><td class="l">${dd(t.date)}</td><td>${t.floor}</td><td>${fmtEok(t.deposit)}</td><td>${fmtMan(t.deposit / (t.area / PYEONG))}</td><td class="l muted">${t.partial ? `${partialTag} ` : ''}${esc(t.sourceApt || t.apt)}</td></tr>`).join('')}
+      <div class="card table-wrap"><h2>최근 전세</h2>${rentMissing(code) ? '<p class="muted" style="font-size:12px">이번 달 전세를 이번 갱신에서 받지 못해 지난달까지만 보여요.</p>' : ''}<table><thead><tr><th class="l">계약일</th><th>층</th><th>보증금</th>${LEASE_TH}<th>평당 전세가</th><th class="l">원본 명칭</th></tr></thead><tbody>
+        ${[...jeonse.slice(-40), ...cur].reverse().map((t) => `<tr><td class="l">${dd(t.date)}</td><td>${t.floor}</td><td>${fmtEok(t.deposit)}</td>${leaseCell(t)}<td>${fmtMan(t.deposit / (t.area / PYEONG))}</td><td class="l muted">${t.partial ? `${partialTag} ` : ''}${esc(t.sourceApt || t.apt)}</td></tr>`).join('')}
       </tbody></table></div>`;
     // 전세 거래를 차트의 주 시리즈로: 보증금을 price 자리에, 전세 이동평균을 ma 자리에
     aptChart({ ...sel, series: sel.series.map((r) => ({ ...r, ma: r.jeonseMa, jeonseMa: null })) }, jeonse.map((t) => ({ ...t, price: t.deposit })), [], '전세', pols);
