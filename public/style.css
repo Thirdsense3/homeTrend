@@ -162,7 +162,7 @@ tr.muted td { color: var(--muted); }
   .top { padding: 10px 16px; gap: 8px 12px; flex-wrap: wrap; }
   .theme { margin-left: auto; }
   .tabs { gap: 0; }
-  .tabs a { padding: 6px; } /* 탭 여섯 개가 360px 화면에도 들어가게 */
+  .tabs a { padding: 6px 4px; font-size: 13px; white-space: nowrap; } /* 탭 일곱 개가 360px 화면에도 들어가게 */
   main { padding: 16px; }
   .grid2 { grid-template-columns: minmax(0, 1fr); }
   .badge { display: none; }
@@ -312,6 +312,7 @@ body.busy .top::after {
 }
 
 #regionJump { max-width: 180px; min-width: 0; }
+@media (min-width: 721px) and (max-width: 1360px) { .top { flex-wrap: wrap; row-gap: 8px; } }
 .region-filter { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
 .region-filter input[type="search"] { max-width: 180px; }
 .region-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; padding-top: 12px; min-width: min(65vw, 560px); }
@@ -377,6 +378,7 @@ ul.changes a { color: var(--series-1); text-decoration: none; }
 .sync-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 16px; letter-spacing: 0.04em; padding: 8px 12px; border: 1px dashed var(--axis); border-radius: 8px; overflow-wrap: anywhere; }
 .sync-qr svg { display: block; width: 180px; height: 180px; border-radius: 8px; } /* 흰 바탕 그대로 (어두운 테마에서도 찍히게) */
 .sync-warn { color: var(--ink-2); border-left: 3px solid var(--series-4); padding-left: 8px; }
+.sync-warn:empty { display: none; }
 .sync-notice { color: var(--ink); background: var(--accent-wash); border-radius: 8px; padding: 6px 10px; }
 .sync-msg { font-size: 12px; margin: 4px 0; }
 .sync-msg:empty { display: none; }
@@ -496,3 +498,42 @@ ul.changes a { color: var(--series-1); text-decoration: none; }
 .near-st { margin: 0 0 12px; }
 #devCard h3, #nearbyCard h3 { margin: 20px 0 8px; font-size: 15px; }
 .renewal summary { cursor: pointer; margin-bottom: 8px; }
+
+/* 내 기준 점수 (로드맵 26번) */
+.score-weights { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 8px 24px; margin: 12px 0; }
+.score-weights label { display: grid; grid-template-columns: 7.5em minmax(0, 1fr) 5em; gap: 8px; align-items: center; font-size: 14px; }
+.score-weights input { width: 100%; accent-color: var(--series-1); }
+.score-weights output { font-size: 13px; color: var(--ink-2); text-align: right; }
+.score-rules { font-size: 13px; }
+.score-rules summary, .score-log summary { cursor: pointer; color: var(--ink-2); }
+.score-rules dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 12px; margin: 8px 0; }
+.score-rules dt { font-weight: 600; }
+.score-rules dd { margin: 0; color: var(--ink-2); }
+.score-cond { margin-top: 16px; }
+.score-bar { gap: 8px 12px; margin: 16px 0; flex-wrap: wrap; }
+.score-bar select { max-width: 100%; padding: 6px 8px; font: inherit; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: inherit; }
+.score-bar [hidden] { display: none; }
+.score-row { padding: 0; margin-bottom: 8px; }
+.score-row > summary { list-style: none; cursor: pointer; padding: 10px 16px; display: grid; grid-template-columns: 3em minmax(0, 1fr) 140px 3.5em; gap: 4px 12px; align-items: center; }
+.score-row > summary::-webkit-details-marker { display: none; }
+.score-row > summary:hover { background: var(--accent-wash); border-radius: 12px; }
+.score-no { color: var(--muted); font-size: 13px; }
+.score-name { font-size: 14px; overflow-wrap: anywhere; }
+.score-name .muted { font-size: 12px; }
+.score-val { font-size: 18px; font-weight: 600; text-align: right; }
+.score-bars { display: flex; gap: 2px; height: 24px; }
+.score-bars i { background: var(--accent-wash); border-radius: 2px; display: flex; align-items: flex-end; overflow: hidden; }
+.score-bars i.none { background: none; border: 1px dashed var(--border); }
+.score-bars b { display: block; width: 100%; background: var(--series-1); }
+.score-body { padding: 0 16px 12px; }
+#scoreOut { margin-bottom: 16px; }
+.score-items td.l { white-space: normal; }
+.score-items tr.off td { opacity: .5; }
+.score-log { border-top: 1px solid var(--border); padding: 10px 0; font-size: 13px; }
+@media (max-width: 720px) {
+  .score-row > summary { grid-template-columns: 2.6em minmax(0, 1fr) 3.2em; padding: 10px 12px; }
+  .score-bars { grid-column: 2 / -1; grid-row: 2; height: 14px; }
+  .score-body { padding: 0 10px 12px; }
+  .score-rules dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .score-rules dd { margin-bottom: 8px; }
+}
