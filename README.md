@@ -158,6 +158,7 @@ node scripts/evaluate-candidates.js dist/data 60
 - `data/developments.json` · `lib/developments.js` — 호재 자료와 형식 검사. 정책 자료처럼 사람이 원문을 확인한 뒤 PR로 고치고, 형식이 틀리면 빌드를 멈춰요
 - `data/renewal.json` · `lib/renewal.js` — 서울 재개발·재건축. 분기마다 `scripts/coords/renewal.py`로 다시 만들어요 (방법은 파일 첫머리)
 - `lib/nearby.js` — 가까운 역·호재 거리 계산 (서버와 브라우저 공용)
+- `lib/compare.js` · `lib/memo.js` — 후보 비교의 주소·가격 요약, 임장 메모의 형식 (서버와 브라우저 공용). 메모는 `lib/vault.js`로 암호화해 `x:memo:<지역>:<단지 키>` 항목으로 맞춰요
 - `scripts/coords/build.py` — 단지·역 좌표 파일 만들기 (Python, 손으로 실행). 못 붙인 단지는 `docs/complex-coords-missing.csv`
 - `data/policies.json` · `lib/policies.js` — 정책 자료와 형식 검사. 사람이 공식 출처(정책브리핑·국토부·금융위 보도자료)를 확인한 뒤 PR로 고치고, 형식이 틀리면 빌드가 멈춰요
 

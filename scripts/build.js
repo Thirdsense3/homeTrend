@@ -271,6 +271,8 @@ function write(rel, data) {
   fs.copyFileSync(path.join(ROOT, 'lib', 'nearby.js'), path.join(DIST, 'nearby.js'));
   fs.copyFileSync(path.join(ROOT, 'lib', 'finder.js'), path.join(DIST, 'finder.js'));
   fs.copyFileSync(path.join(ROOT, 'lib', 'score.js'), path.join(DIST, 'score.js'));
+  fs.copyFileSync(path.join(ROOT, 'lib', 'memo.js'), path.join(DIST, 'memo.js'));
+  fs.copyFileSync(path.join(ROOT, 'lib', 'compare.js'), path.join(DIST, 'compare.js'));
   const html = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8')
     .replace('<script src="analyze.js"></script>', '<script>window.HT_STATIC = true;</script>\n  <script src="analyze.js"></script>');
   write('index.html', html);
