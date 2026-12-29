@@ -103,19 +103,19 @@ const routes = [
     if (scoreCache && Date.now() - scoreCache.at < 60 * 60 * 1000) return scoreCache.data;
     const stockData = stock.validate(readData('housing-stock.json'), regions);
     const yms = monthRange(60), out = {};
-    let complete = true;
+    const missing = [];
     for (const r of regions) {
       const [t, j, cur] = await Promise.all([
         Promise.all(yms.map((ym) => cachedMonth('trade', r.code, ym))), Promise.all(yms.map((ym) => cachedMonth('rent', r.code, ym))), cachedMonth('trade', r.code, currentYm()),
       ]);
       out[r.code] = { stock: stockData.regions[r.code], ma: [], apts: {} };
-      if ([...t, ...j].some((m) => !m)) { complete = false; continue; }
+      if ([...t, ...j].some((m) => !m)) { missing.push(r.code); continue; }
       const trades = t.flat(), rents = j.flat();
       const found = finder.summarize(an.markBulk([...trades, ...(cur || [])]).filter((x) => !x.bulk), finder.fromDate(yms));
       Object.assign(out[r.code], score.regionRow(an.regionSummary(yms, trades, rents)), { apts: score.aptRows(yms, trades, rents, score.keysOf(found)) });
     }
-    const data = score.file(out, stockData);
-    if (complete) scoreCache = { at: Date.now(), data };
+    const data = score.file(out, stockData, missing);
+    if (!missing.length) scoreCache = { at: Date.now(), data };
     return data;
   }],
 

@@ -126,7 +126,7 @@ function write(rel, data) {
   const search = {};
   const olderCovered = {};
   const panels = [];
-  const finderFrom = finder.fromDate(yms), finderRegions = {}, finderMissing = [], scoreRegions = {};
+  const finderFrom = finder.fromDate(yms), finderRegions = {}, finderMissing = [], scoreRegions = {}, scoreMissing = [];
   await pool(regions, 2, async (r) => {
     const [tradeMonths, rentMonths] = [await fetchAll('trade', r.code, [...yms, partialYm]), await fetchAll('rent', r.code, [...yms, partialYm])];
     // all: 이번 달 포함 (이력·변화·지역 데이터 파일), trades: 완성된 달까지 (지표·예측). 지표 쪽 실패 판정도 완성된 달만 본다
@@ -147,7 +147,10 @@ function write(rel, data) {
     // 지표(고점·장기 평균 거래량)는 받은 기간 전체로 계산하고, 스파크라인·궤적용 시계열만 잘라 보낸다
     const { series, indicators } = an.regionSummary(yms, trades, rents);
     // 내 기준 점수 (로드맵 26번)
-    scoreRegions[r.code] = { ...score.regionRow({ series, indicators }), stock: stockData.regions[r.code], apts: score.aptRows(yms, trades, rents, score.keysOf(finderRegions[r.code])) };
+    const lostMonths = (list) => list.filter((m) => !m.ok && m.ym !== partialYm).map((m) => m.ym);
+    const gaps = { trade: lostMonths(tradeMonths), rent: lostMonths(rentMonths) };
+    if (gaps.trade.length || gaps.rent.length) scoreMissing.push(r.code);
+    scoreRegions[r.code] = { ...score.regionRow({ series, indicators }, gaps), stock: stockData.regions[r.code], apts: score.aptRows(yms, trades, rents, score.keysOf(finderRegions[r.code]), gaps) };
     indicators.candidate = failed ? null : an.candidateScore(indicators, series);
     if (mode() === 'live' && !failed) panels.push(forecast.preparePanel(r.code, yms, trades, rents));
     write(`data/overview/${r.code}.json`, { code: r.code, series: series.slice(-OVERVIEW_MONTHS).map(({ ym, ma, count, jeonseMa }) => ({ ym, ma, count, jeonseMa })), indicators });
@@ -213,7 +216,7 @@ function write(rel, data) {
   write('data/search.json', { v: 1, regions: search });
   const finderSize = write('data/finder.json', finder.file(finderRegions, { months: Math.min(finder.MONTHS, yms.length), from: finderFrom, partial: partialYm, missing: finderMissing }));
   console.log(`단지 찾기 요약: ${finderFrom}부터, ${(finderSize / 1024).toFixed(0)}KB (gzip ${(zlib.gzipSync(fs.readFileSync(path.join(DIST, 'data/finder.json'))).length / 1024).toFixed(0)}KB)`);
-  const scoreSize = write('data/score.json', score.file(scoreRegions, stockData));
+  const scoreSize = write('data/score.json', score.file(scoreRegions, stockData, scoreMissing));
   console.log(`내 기준 점수 지표: ${(scoreSize / 1024).toFixed(0)}KB (gzip ${(zlib.gzipSync(fs.readFileSync(path.join(DIST, 'data/score.json'))).length / 1024).toFixed(0)}KB)`);
   // 수집 누락은 완성된 달만 (이번 달 실패는 지표·예측에 영향이 없다). 이번 달 실패는 meta.partial.missing으로 따로 알린다
   const missing = failures.filter((f) => f.ym !== partialYm).map(({ code, kind, ym }) => `${code}/${kind}/${ym}`);

@@ -139,3 +139,44 @@ test('data/housing-stock.json: 모든 지역에 세대수가 있다', () => {
   stock.validate(data, regions);
   assert.throws(() => stock.validate({ ...data, regions: { ...data.regions, 11680: 0 } }, regions), /강남구/);
 });
+
+test('공급: 월 미정은 그해 중간부터 계산하면 세지 않는다', () => {
+  const list = [{ ym: '2027-00', units: 302 }, { ym: '2028-06', units: 100 }];
+  const at = (from) => S.supplyItem({ from, regions: { A: list } }, 'A', 10000).units;
+  assert.equal(at('2027-12'), 100);
+  assert.equal(at('2027-01'), 402);
+});
+
+test('수집에 실패한 달은 거래 0건으로 세지 않고, 그 달이 들어가는 지표만 비운다', () => {
+  const A = require('../lib/analyze');
+  const ym60 = monthRange(60, new Date('2026-12-15T00:00:00Z'));
+  const day = (ym) => `${ym.slice(0, 4)}-${ym.slice(4)}-10`;
+  const trades = ym60.map((ym) => t(day(ym), 80000)), rents = ym60.map((ym) => rent(day(ym), 40000));
+  const run = (kind, lost) => {
+    const left = (list, k) => (k === kind ? list.filter((x) => x.date !== day(lost)) : list);
+    const tr = left(trades, 'trade'), re = left(rents, 'rent'), gaps = { trade: [], rent: [], ...(kind && { [kind]: [lost] }) };
+    const { apts, ...region } = { ...S.regionRow(A.regionSummary(ym60, tr, re), gaps), apts: S.aptRows(ym60, tr, re, keys, gaps)['가동|나'][84] };
+    return { region, apt: [apts[0], apts[3], apts[5]].map((x) => x != null), has: ['chg3m', 'chg12m', 'jeonseRatio', 'volVsAvg'].map((x) => region[x] != null) };
+  };
+  assert.deepEqual([run().has, run().apt], [[true, true, true, true], [true, true, true]]);
+  assert.equal(run().region.volVsAvg, 0);
+  const done = ym60.slice(0, -1);
+  const cut = (n) => done.at(-n);
+  assert.deepEqual(run('rent', cut(1)).has, [true, true, false, true]);
+  assert.deepEqual(run('rent', cut(1)).apt, [true, false, true]);
+  assert.deepEqual(run('trade', cut(13)).has, [true, false, true, false]);
+  assert.deepEqual(run('trade', cut(13)).apt, [false, true, false]);
+  assert.deepEqual(run('trade', cut(50)).has, [true, true, true, true]);
+  assert.equal(run('trade', cut(13)).region.ma.at(-13)[1], null);
+  // 최근 달이 빠지면 단지 지표가 모두 비어 지역 값으로 넘어가고, 지역 값도 비어 있다
+  const gaps = { trade: [cut(1)], rent: [] };
+  assert.deepEqual(S.aptRows(ym60, trades.filter((x) => x.date !== day(cut(1))), rents, keys, gaps), {});
+});
+
+test('점수 기록 비교: 기록한 날 뒤에 계약한 거래만 센다', () => {
+  const rows = F.summarize([t('2026-06-10', 60000), t('2026-07-10', 80000), t('2026-08-10', 80000), t('2026-09-10', 70000)], '2026-06-01');
+  const d = F.file({ A: rows }, { from: '2026-06-01', partial: '202612' });
+  assert.equal(F.since(d, 'A', '2026-09-10').size, 0);
+  assert.deepEqual(F.since(d, 'A', '2026-07-10').get('가동|나|84'), { mid: 75000, n: 2 });
+  assert.equal(F.since(d, '없음', '2026-07-10').size, 0);
+});

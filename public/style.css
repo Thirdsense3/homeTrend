@@ -378,6 +378,7 @@ ul.changes a { color: var(--series-1); text-decoration: none; }
 .sync-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 16px; letter-spacing: 0.04em; padding: 8px 12px; border: 1px dashed var(--axis); border-radius: 8px; overflow-wrap: anywhere; }
 .sync-qr svg { display: block; width: 180px; height: 180px; border-radius: 8px; } /* 흰 바탕 그대로 (어두운 테마에서도 찍히게) */
 .sync-warn { color: var(--ink-2); border-left: 3px solid var(--series-4); padding-left: 8px; }
+.sync-warn:empty { display: none; }
 .sync-notice { color: var(--ink); background: var(--accent-wash); border-radius: 8px; padding: 6px 10px; }
 .sync-msg { font-size: 12px; margin: 4px 0; }
 .sync-msg:empty { display: none; }

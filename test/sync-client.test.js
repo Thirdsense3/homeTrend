@@ -437,3 +437,188 @@ test('한쪽 상자만 새 비밀번호로 바뀐 경우(예전 화면을 연 �
   assert.equal(b.weightStore.get().price, 5);
   assert.equal((await serverWeights(srv, k2)).price, 5);
 });
+
+// 리뷰 #83: 비밀번호를 바꾼 뒤 예전 키가 되살아나거나, 이전 코드의 키로 새 코드에 보내는 경우
+const heldBox = (b, id) => plain(b.sync.held()?.changes.find((c) => c.id === id)?.v);
+// 두 기기가 가중치를 따로 고쳐 4가 보류된 상태 (서버는 1)
+async function heldWeights() {
+  const d = await vaultDevice();
+  const { srv, b, k } = d;
+  b.weightStore.set({ price: 5 });
+  await flush(b);
+  otherDevice(srv, 'x:weights', await V.seal(k.key, k, 'x:weights', { price: 1 }));
+  b.weightStore.set({ price: 4 });
+  await flush(b);
+  assert.ok(heldBox(b, 'x:weights'));
+  return d;
+}
+
+test('비밀번호를 바꾸면 기다리던 암호문도 새 키로 바꿔, 적용해도 예전 비밀번호가 되살아나지 않는다', async () => {
+  const { srv, b, k } = await heldWeights();
+  await b.vaults.setPassword('new password 1');
+  await flush(b);
+  assert.notEqual(heldBox(b, 'x:weights').salt, k.salt);
+  b.sync.applyHeld();
+  await flush(b);
+  assert.equal(b.vaults.locked(), false);
+  assert.equal(b.sync.held(), null);
+  assert.equal(b.weightStore.get().price, 4);
+  assert.equal((await serverWeights(srv, b.vaultKey.key)).price, 4);
+  await assert.rejects(b.vaults.unlock('correct horse'));
+});
+
+test('다른 기기가 비밀번호를 바꿨으면 예전 키로 만든 보류 값은 보내지 않고, 새 비밀번호를 넣은 뒤 적용된다', async () => {
+  const { srv, b } = await heldWeights();
+  const c = browser(srv.fetch);
+  await c.sync.link([...srv.db.keys()][0]);
+  await c.vaults.unlock('correct horse');
+  await flush(c);
+  await c.vaults.setPassword('new password 1');
+  await flush(c);
+  await flush(b);
+  assert.equal(b.vaults.locked(), true);
+  b.sync.applyHeld();
+  await flush(b);
+  assert.ok(heldBox(b, 'x:weights'), '계속 기다린다');
+  assert.equal((await serverWeights(srv, c.vaultKey.key)).price, 1);
+  await b.vaults.unlock('new password 1');
+  b.sync.applyHeld();
+  await flush(b);
+  assert.equal((await serverWeights(srv, c.vaultKey.key)).price, 4);
+  assert.equal(b.sync.held(), null);
+});
+
+test('비밀번호를 바꾼 상자가 서버에서 충돌하면, 바꾼 기기는 확인한 뒤 새 비밀번호를 적용할 수 있다', async () => {
+  const { srv, b, sealFor, serverProfile } = await vaultDevice();
+  otherDevice(srv, 'x:profile', await sealFor({ cash: 300 })); // 아직 받지 못한 다른 기기의 변경
+  await b.vaults.setPassword('new password 1');
+  await flush(b);
+  assert.equal((await serverProfile()).cash, 300);
+  assert.equal(b.vaults.locked(), true);
+  b.sync.applyHeld();
+  await flush(b);
+  assert.equal(b.vaults.locked(), false);
+  assert.equal(b.sync.held(), null);
+  await assert.rejects(serverProfile());
+});
+
+test('키를 만드는 동안 다른 기기의 상자를 받으면 비밀번호를 바꾸지 않고 다시 하게 한다', async () => {
+  const { srv, b, k, pause, sealFor } = await vaultDevice();
+  const p = pause();
+  const changing = b.vaults.setPassword('new password 1');
+  await p.inside;
+  otherDevice(srv, 'x:profile', await sealFor({ cash: 300 }));
+  await b.sync.run();
+  await settle(b);
+  p.release();
+  await assert.rejects(changing, /다시 해 주세요/);
+  await flush(b);
+  assert.equal(b.vaultKey.key.salt, k.salt);
+  assert.equal(b.vaults.locked(), false);
+  assert.equal(b.profileStore.get().cash, 300);
+});
+
+test('가중치만 예전 비밀번호로 잠겼으면, 예전 비밀번호를 넣어도 지금 비밀번호를 지킨다', async () => {
+  const { srv, b, k } = await vaultDevice();
+  await b.vaults.setPassword('new password 1');
+  await flush(b);
+  const now = b.vaultKey.key;
+  otherDevice(srv, 'x:weights', await V.seal(k.key, k, 'x:weights', { price: 1 })); // 비밀번호가 바뀐 걸 모르는 기기
+  await flush(b);
+  assert.equal(b.vaults.locked(), true);
+  await b.vaults.unlock('correct horse');
+  await flush(b);
+  assert.equal(b.vaults.locked(), false);
+  assert.equal(b.vaultKey.key.salt, now.salt);
+  assert.equal((await serverWeights(srv, now)).price, 1);
+  assert.equal(b.weightStore.get().price, 1);
+});
+
+// 다른 비밀번호를 쓰는 다른 코드
+async function otherCode(srv, items) {
+  const salt = V.newSalt();
+  const k = { key: await V.deriveKey('other password', salt, V.ITER), salt, it: V.ITER };
+  const changes = [];
+  for (const [id, p] of Object.entries(items)) changes.push({ id, v: await V.seal(k.key, k, id, p), from: 0 });
+  const code = srv.S.newCode();
+  srv.db.set(code, srv.S.apply(srv.S.emptyDoc(), changes).doc);
+  return { k, code };
+}
+
+test('다른 코드로 연결하면 비밀번호를 넣기 전에는 이전 키로 아무것도 보내지 않고, 넣은 뒤에는 바뀌는 값을 묻는다', async () => {
+  const { srv, b } = await vaultDevice();
+  b.weightStore.set({ price: 5 });
+  await flush(b);
+  const { k, code } = await otherCode(srv, { 'x:profile': { cash: 300 } });
+  b.sync.unlink();
+  await b.sync.link(code);
+  await flush(b);
+  b.weightStore.set({ price: 4 });
+  await flush(b);
+  assert.equal(b.vaults.locked(), true);
+  assert.deepEqual(live(srv.db.get(code)), ['x:profile']);
+  await b.vaults.unlock('other password');
+  await flush(b);
+  assert.equal((await V.open(k.key, 'x:weights', srv.db.get(code).items['x:weights'].v)).price, 4);
+  assert.equal(b.profileStore.get().cash, 300);
+  assert.equal((await V.open(k.key, 'x:profile', heldBox(b, 'x:profile'))).cash, 100); // 이전 코드에서 쓰던 값은 확인을 기다린다
+});
+
+test('암호화하는 동안 다른 코드로 연결하면 이전 입력을 새 코드로 보내지 않는다', async () => {
+  const { srv, b, pause } = await vaultDevice();
+  const { code } = await otherCode(srv, { 'x:weights': { price: 2 } });
+  const p = pause();
+  b.profileStore.set({ cash: 777 });
+  await p.inside;
+  b.sync.unlink();
+  await b.sync.link(code);
+  p.release();
+  await flush(b);
+  assert.deepEqual(live(srv.db.get(code)), ['x:weights']);
+});
+
+test('코드를 재발급하는 동안 고친 값도 새 코드로 보낸다', async () => {
+  const { srv, b, k, pause } = await vaultDevice();
+  const p = pause();
+  b.profileStore.set({ cash: 200 });
+  await p.inside;
+  const conf = JSON.parse(b.storage['homeTrend.sync']);
+  const [old] = srv.db.keys();
+  const next = srv.S.newCode();
+  srv.db.set(next, srv.db.get(old));
+  srv.db.delete(old);
+  b.storage['homeTrend.sync'] = JSON.stringify({ ...conf, code: next });
+  b.sync.onRotated();
+  p.release();
+  await flush(b);
+  assert.equal((await V.open(k.key, 'x:profile', srv.db.get(next).items['x:profile'].v)).cash, 200);
+});
+
+test('가중치: 잠긴 동안 기본값으로 되돌린 것도 이 기기에서 고친 값으로 보고 확인을 받는다', async () => {
+  const { srv, b, k } = await vaultDevice();
+  b.weightStore.set({ price: 5 });
+  await flush(b);
+  await b.vaults.forget();
+  b.weightStore.set(require('../lib/score').normalizeWeights(null));
+  await b.vaults.unlock('correct horse');
+  await flush(b);
+  assert.equal(b.weightStore.get().price, 5);
+  assert.equal((await V.open(k.key, 'x:weights', heldBox(b, 'x:weights'))).price, 3);
+  b.sync.applyHeld();
+  await flush(b);
+  assert.equal((await serverWeights(srv, k)).price, 3);
+});
+
+// 점수 기록 (homeTrend.scoreLog)
+test('점수 기록: 형식이 잘못된 저장값은 화면에 넣지 않는다', () => {
+  const a = source.indexOf('const scoreLog = {');
+  const ctx = { window: { Finder: require('../lib/finder'), Score: require('../lib/score') }, localStorage: { getItem: () => ctx.saved }, LOG_KEY: 'x' };
+  vm.runInNewContext(`${source.slice(a, source.indexOf('\n};', a) + 3)} globalThis.log = scoreLog;`, ctx);
+  const ok = { at: '2026-12-29T00:00:00Z', ym: '202611', weights: {}, band: '84', scope: 'all', region: '', only: true, regions: [['11110', 50, 3000]], apts: [['11110', '동|가', '84', 60, 90000]] };
+  const read = (v) => { ctx.saved = JSON.stringify(v); return plain(ctx.log.list()); };
+  assert.equal(read([ok])[0].apts.length, 1);
+  assert.deepEqual(read([{ ...ok, regions: [['11110', 50]] }])[0].regions, [['11110', 50, null]]); // 평당가를 남기기 전 기록
+  assert.deepEqual(read([{ ...ok, band: 'x' }, { ...ok, at: '<b>' }, { ...ok, scope: '<b>' }, null]), []);
+  const bad = read([{ ...ok, ym: '<b>', regions: [['11110', '<b>x</b>']], apts: [['11110', '동|가', '84', '<b>', 1], ['11110', '동|가', '없음', 1, 1]] }])[0];
+  assert.deepEqual([bad.ym, bad.regions, bad.apts], [null, [], []]);
+});
