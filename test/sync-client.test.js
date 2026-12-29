@@ -14,7 +14,7 @@ const profileSource = source.slice(source.indexOf('// 내 재무 프로필 (로�
 function browser(fetch, { Vault = require('../lib/vault') } = {}) {
   const storage = {};
   const ctx = {
-    window: { Analyze: an, Profile: require('../lib/profile'), Score: require('../lib/score'), Vault }, console, setTimeout, clearTimeout, fetch,
+    window: { Analyze: an, Profile: require('../lib/profile'), Score: require('../lib/score'), Memo: require('../lib/memo'), Vault }, console, setTimeout, clearTimeout, fetch,
     document: { getElementById: () => null, addEventListener: () => {}, dispatchEvent: () => {} },
     localStorage: { getItem: (k) => storage[k] ?? null, setItem: (k, v) => { storage[k] = String(v); }, removeItem: (k) => { delete storage[k]; } },
     location: { hash: '#/' }, route: () => {}, regionOf: () => null, Event: class { constructor(t) { this.type = t; } },
@@ -27,7 +27,7 @@ function browser(fetch, { Vault = require('../lib/vault') } = {}) {
     };
     ${profileSource}
     state.meta = { api: 'https://api.test', buildNo: 100 };
-    globalThis.result = { sync, watch, regionLikes, sealed, profileStore, profileVault, weightStore, weightVault, vaultKey, vaults, SYNC_BATCH };`, ctx);
+    globalThis.result = { sync, watch, regionLikes, sealed, profileStore, profileVault, weightStore, weightVault, vaultKey, vaults, memoStore, memoVaults, memoId, SYNC_BATCH };`, ctx);
   return { ...ctx.result, storage };
 }
 
@@ -607,6 +607,203 @@ test('가중치: 잠긴 동안 기본값으로 되돌린 것도 이 기기에서
   b.sync.applyHeld();
   await flush(b);
   assert.equal((await serverWeights(srv, k)).price, 3);
+});
+
+// 로드맵 27번: 임장 메모는 단지마다 항목 하나
+const M1 = 'x:memo:11110:동|가', M2 = 'x:memo:11110:동|나';
+const serverBox = (srv, id) => { const it = srv.db.get([...srv.db.keys()].pop()).items[id]; return it && !it.d ? it.v : null; };
+const serverMemo = async (srv, k, id) => { const v = serverBox(srv, id); return v && V.open(k.key, id, v); };
+const write = async (b, id, note) => { b.memoStore.save(id, { note }); b.memoStore.flush(); await flush(b); };
+// 같은 코드·비밀번호를 쓰는 두 번째 기기
+async function second(srv, pw = 'correct horse') {
+  const c = browser(srv.fetch);
+  await c.sync.link([...srv.db.keys()][0]);
+  await c.vaultKey.chain;
+  await c.vaults.unlock(pw);
+  await flush(c);
+  return c;
+}
+
+test('메모: 암호문만 보내고, 다른 기기에서 받아 고치면 되돌아온다', async () => {
+  const { srv, b, k } = await vaultDevice();
+  await write(b, M1, '남향 1층');
+  assert.equal((await serverMemo(srv, k, M1)).note, '남향 1층');
+  assert.ok(!JSON.stringify([...srv.db.values()]).includes('남향'));
+  const c = await second(srv);
+  assert.equal(c.memoStore.get(M1).note, '남향 1층');
+  await write(c, M1, '남향 2층');
+  await write(c, M2, '새 메모');
+  await flush(b);
+  assert.equal(b.memoStore.get(M1).note, '남향 2층');
+  assert.equal(b.memoStore.get(M2).note, '새 메모');
+  assert.equal(b.sync.held(), null);
+});
+
+test('메모: 비밀번호를 정하지 않았으면 이 브라우저에만 두고, 정하면 함께 보낸다', async () => {
+  const srv = await server();
+  const b = browser(srv.fetch);
+  await b.sync.create();
+  await write(b, M1, '나중에 보낼 메모');
+  assert.deepEqual(live([...srv.db.values()][0]), []);
+  await b.vaults.setPassword('correct horse');
+  await flush(b);
+  assert.deepEqual(live([...srv.db.values()][0]), [M1, 'x:profile']);
+  assert.equal((await serverMemo(srv, b.vaultKey.key, M1)).note, '나중에 보낼 메모');
+});
+
+test('메모: 지우면 서버와 다른 기기에서도 항목이 없어지고, 평문 사본도 남지 않는다', async () => {
+  const { srv, b } = await vaultDevice();
+  await write(b, M1, '지울 메모');
+  await write(b, M2, '남길 메모');
+  const c = await second(srv);
+  await b.memoStore.remove(M1);
+  await flush(b);
+  assert.equal(serverBox(srv, M1), null);
+  assert.ok(!JSON.stringify(b.storage).includes('지울 메모'));
+  await flush(c);
+  assert.equal(c.memoStore.get(M1).note, '');
+  assert.ok(!JSON.stringify(c.storage).includes('지울 메모'));
+  assert.equal(c.memoStore.get(M2).note, '남길 메모');
+  assert.equal(c.sync.held(), null);
+  // 지운 뒤 다시 쓸 수 있다
+  await write(c, M1, '다시 쓴 메모');
+  await flush(b);
+  assert.equal(b.memoStore.get(M1).note, '다시 쓴 메모');
+});
+
+test('메모: 내용을 모두 비우는 것도 지우는 것과 같다', async () => {
+  const { srv, b } = await vaultDevice();
+  await write(b, M1, '내용');
+  await write(b, M1, '  ');
+  assert.equal(serverBox(srv, M1), null);
+});
+
+test('메모: 다른 기기가 고친 메모를 지우면 확인을 받고, 적용하면 지워진다', async () => {
+  const { srv, b, k } = await vaultDevice();
+  await write(b, M1, '처음');
+  otherDevice(srv, M1, await V.seal(k.key, k, M1, { note: '다른 기기' }));
+  await b.memoStore.remove(M1);
+  await flush(b);
+  assert.equal((await serverMemo(srv, k, M1)).note, '다른 기기');
+  assert.equal(b.memoStore.get(M1).note, '다른 기기');
+  assert.deepEqual(plain(b.sync.held().changes), [{ id: M1, v: null, name: '가 임장 메모 (암호화)' }]);
+  b.sync.applyHeld();
+  await flush(b);
+  assert.equal(serverBox(srv, M1), null);
+  assert.equal(b.memoStore.get(M1).note, '');
+});
+
+test('메모: 다른 기기가 지운 메모를 이 기기에서 고쳤으면 고친 내용을 잃지 않는다', async () => {
+  const { srv, b, k } = await vaultDevice();
+  await write(b, M1, '처음');
+  otherDevice(srv, M1, null);
+  await write(b, M1, '고친 메모');
+  const held = heldBox(b, M1);
+  if (held) { // 서버가 충돌로 돌려줬다: 확인하면 되살아난다
+    assert.equal((await V.open(k.key, M1, held)).note, '고친 메모');
+    b.sync.applyHeld();
+    await flush(b);
+  }
+  assert.equal((await serverMemo(srv, k, M1)).note, '고친 메모');
+  assert.equal(b.memoStore.get(M1).note, '고친 메모');
+});
+
+test('메모: 두 기기가 따로 고치면 메모마다 확인을 받는다', async () => {
+  const { srv, b, k } = await vaultDevice();
+  await write(b, M1, '처음');
+  await write(b, M2, '둘째');
+  otherDevice(srv, M1, await V.seal(k.key, k, M1, { note: '다른 기기' }));
+  b.memoStore.save(M1, { note: '이 기기' });
+  await write(b, M2, '둘째 고침');
+  assert.equal(b.memoStore.get(M1).note, '다른 기기');
+  assert.equal((await serverMemo(srv, k, M2)).note, '둘째 고침');
+  assert.equal((await V.open(k.key, M1, heldBox(b, M1))).note, '이 기기');
+  // 기다리는 메모도 비밀번호를 바꾸면 새 키로 바뀐다
+  await b.vaults.setPassword('new password 1');
+  await flush(b);
+  b.sync.applyHeld();
+  await flush(b);
+  assert.equal(b.vaults.locked(), false);
+  assert.equal((await serverMemo(srv, b.vaultKey.key, M1)).note, '이 기기');
+  const c = await second(srv, 'new password 1');
+  assert.equal(c.memoStore.get(M1).note, '이 기기');
+  assert.equal(c.memoStore.get(M2).note, '둘째 고침');
+});
+
+test('메모: 비밀번호를 잊어 새로 정하면 이 기기에 없는 메모의 암호문은 지운다', async () => {
+  const { srv, b } = await vaultDevice();
+  await write(b, M1, '다른 기기에만 있는 메모');
+  const c = browser(srv.fetch);
+  await c.sync.link([...srv.db.keys()][0]);
+  c.memoStore.save(M2, { note: '이 기기 메모' });
+  await flush(c);
+  await c.vaults.setPassword('new password 1');
+  await flush(c);
+  assert.equal(c.vaults.locked(), false);
+  assert.equal(serverBox(srv, M1), null);
+  assert.equal((await serverMemo(srv, c.vaultKey.key, M2)).note, '이 기기 메모');
+});
+
+test('메모: 연결을 끊거나 다른 코드로 연결해도 이 기기의 메모는 남는다', async () => {
+  const { srv, b } = await vaultDevice();
+  await write(b, M1, '남아야 하는 메모');
+  const { k, code } = await otherCode(srv, { 'x:profile': { cash: 300 }, [M2]: { note: '새 코드 메모' } });
+  await b.sync.link(code); // 끊지 않고 바로 바꾼다
+  await flush(b);
+  assert.equal(b.memoStore.get(M1).note, '남아야 하는 메모');
+  assert.equal(srv.db.get(code).items[M1], undefined);
+  await b.vaults.unlock('other password');
+  await flush(b);
+  assert.equal(b.memoStore.get(M2).note, '새 코드 메모');
+  assert.equal((await V.open(k.key, M1, srv.db.get(code).items[M1].v)).note, '남아야 하는 메모');
+  b.sync.unlink();
+  await b.vaultKey.chain;
+  assert.equal(b.memoStore.get(M1).note, '남아야 하는 메모');
+});
+
+test('메모: 깨진 암호문 하나가 다른 항목을 잠그지 않는다', async () => {
+  const { srv, b, k, serverProfile } = await vaultDevice();
+  await write(b, M1, '처음');
+  otherDevice(srv, M1, { ...(await V.seal(k.key, k, M2, { note: 'x' })) }); // 다른 항목의 암호문
+  await flush(b);
+  assert.equal(b.memoStore.get(M1).note, '처음');
+  b.profileStore.set({ cash: 200 });
+  await flush(b);
+  assert.equal((await serverProfile()).cash, 200);
+});
+
+test('메모: 합계가 서버 상한을 넘으면 넘는 메모만 보내지 않고 나머지 동기화는 이어진다', async () => {
+  const { srv, b, serverProfile } = await vaultDevice();
+  for (let i = 0; i < 30; i++) {
+    b.memoStore.save(`x:memo:11110:동|단지${i}`, { note: '가'.repeat(1500), checks: Array.from({ length: 16 }, (_, n) => ({ label: `항목${n}`, text: '가'.repeat(80) })) });
+  }
+  b.memoStore.flush();
+  await flush(b);
+  await flush(b);
+  const [doc] = srv.db.values();
+  const sent = live(doc).filter((id) => id.startsWith('x:memo:')).length;
+  assert.ok(sent > 5 && sent < 30, `보낸 메모 ${sent}`);
+  assert.equal(b.memoStore.list().length, 30);
+  b.profileStore.set({ cash: 200 });
+  await flush(b);
+  assert.equal((await serverProfile()).cash, 200);
+  await b.vaults.setPassword('new password 1');
+  await flush(b);
+  await flush(b);
+  assert.equal(b.vaults.locked(), false);
+  assert.equal(b.sync.status, 'ok');
+  assert.equal(b.memoStore.list().length, 30);
+});
+
+test('메모: 암호화하기 전에 화면을 닫았으면 다음에 열 때 보낸다', async () => {
+  const { srv, b, k } = await vaultDevice();
+  await write(b, M1, '처음');
+  b.memoStore.save(M1, { note: '닫기 직전' });
+  clearTimeout(b.memoStore.timers.get(M1));
+  b.memoStore.timers.clear();
+  await b.vaults.resume();
+  await flush(b);
+  assert.equal((await serverMemo(srv, k, M1)).note, '닫기 직전');
 });
 
 // 점수 기록 (homeTrend.scoreLog)

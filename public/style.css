@@ -161,8 +161,8 @@ tr.muted td { color: var(--muted); }
 @media (max-width: 720px) {
   .top { padding: 10px 16px; gap: 8px 12px; flex-wrap: wrap; }
   .theme { margin-left: auto; }
-  .tabs { gap: 0; }
-  .tabs a { padding: 6px 4px; font-size: 13px; white-space: nowrap; } /* 탭 일곱 개가 360px 화면에도 들어가게 */
+  .tabs { gap: 0; width: 100%; justify-content: space-between; }
+  .tabs a { padding: 6px 2px; font-size: clamp(11.5px, 3.4vw, 13px); letter-spacing: -0.3px; white-space: nowrap; } /* 탭 여덟 개가 360px 화면에도 들어가게 */
   main { padding: 16px; }
   .grid2 { grid-template-columns: minmax(0, 1fr); }
   .badge { display: none; }
@@ -536,4 +536,42 @@ ul.changes a { color: var(--series-1); text-decoration: none; }
   .score-body { padding: 0 10px 12px; }
   .score-rules dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .score-rules dd { margin-bottom: 8px; }
+}
+
+/* 후보 비교와 임장 메모 (로드맵 27번) */
+.cmp-add { font-size: 12px; padding: 2px 8px; white-space: nowrap; }
+.cmp-add.on { background: var(--accent-wash); border-color: var(--series-1); }
+.cmp-wrap { padding: 0; }
+.cmp { width: 100%; min-width: calc(104px + var(--n) * 150px); table-layout: fixed; }
+.cmp th, .cmp td { text-align: left; white-space: normal; vertical-align: top; padding: 10px 12px; overflow-wrap: anywhere; }
+.cmp th:first-child { width: 104px; position: sticky; left: 0; z-index: 1; background: var(--surface); font-size: 12px; font-weight: 500; color: var(--ink-2); }
+.cmp thead th { color: var(--ink); font-size: 14px; }
+.cmp thead a { color: var(--series-1); }
+.cmp-big { font-size: 17px; }
+.cmp select { font: inherit; font-size: 13px; max-width: 100%; color: var(--ink); background: var(--page); border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; }
+.cmp-del { font-size: 12px; padding: 2px 8px; margin-top: 6px; }
+.cmp-devs { margin: 0; padding-left: 16px; font-size: 13px; }
+.cmp-devs li + li { margin-top: 4px; }
+.cmp-group th, .cmp-group td { border-top: 2px solid var(--axis); }
+.cmp-memo { margin-bottom: 8px; }
+.cmp-memo > summary { cursor: pointer; padding: 6px 0; }
+.cmp-memo .memo h2 { display: none; }
+.memo { margin-top: 16px; }
+.memo-row { display: grid; grid-template-columns: minmax(110px, 160px) auto minmax(0, 1fr) auto; gap: 8px; align-items: center; margin-bottom: 8px; }
+.memo-row input, .memo-note { font: inherit; font-size: 14px; color: var(--ink); background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; min-width: 0; width: 100%; }
+.memo-row .memo-label { background: none; border-color: transparent; padding-left: 0; font-weight: 500; }
+.memo-row .memo-label:hover, .memo-row .memo-label:focus { border-color: var(--border); }
+.memo-row .seg button { padding: 5px 8px; font-size: 13px; white-space: nowrap; }
+.memo-del { padding: 4px 9px; font-size: 12px; }
+.memo-note { display: block; margin: 12px 0; resize: vertical; line-height: 1.6; }
+.memo-text { white-space: pre-wrap; line-height: 1.6; font-size: 13px; }
+.memo-status { font-size: 12px; }
+.memo-mark { white-space: nowrap; font-size: 13px; font-weight: 600; }
+.memo-mark.good { color: var(--series-1); }
+.memo-mark.bad { color: var(--up); }
+@media (max-width: 720px) {
+  .memo-row { grid-template-columns: minmax(0, 1fr) auto auto; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+  .memo-row .memo-desc { grid-column: 1 / -1; grid-row: 2; }
+  .cmp { min-width: calc(76px + var(--n) * 140px); }
+  .cmp th:first-child { width: 76px; padding-left: 10px; }
 }

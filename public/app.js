@@ -387,6 +387,8 @@ const isSealedBox = (b) => !!b && typeof b === 'object' && typeof b.ct === 'stri
 const syncSame = (a, b) => JSON.stringify(a ?? null, Object.keys(a ?? {}).sort()) === JSON.stringify(b ?? null, Object.keys(b ?? {}).sort());
 const fmtCode = (c) => c.replace(/(.{5})(?=.)/g, '$1-');
 const SEALED_NAMES = { profile: '내 조건 (암호화)', weights: '점수 가중치 (암호화)', memo: '임장 메모 (암호화)' };
+// 임장 메모는 단지마다 항목이 따로라 단지 이름을 붙인다 (x:memo:<지역>:<동|단지명>)
+const sealedName = (id) => `${id.startsWith('x:memo:') ? `${id.split('|').slice(1).join('|')} ` : ''}${SEALED_NAMES[id.split(':')[1]] || id}`;
 const sync = {
   KEY: 'homeTrend.sync', HELD: 'homeTrend.syncHeld',
   timer: 0, busy: null, again: false, lastRun: 0, status: '', notice: '',
@@ -536,7 +538,7 @@ const sync = {
     const local = this.local();
     const named = changes.map(({ id, v }) => {
       const s = c?.snap?.[id];
-      return { id, v, name: id.startsWith('r:') ? regionOf(id.slice(2))?.name || id.slice(2) : id.startsWith('x:') ? SEALED_NAMES[id.split(':')[1]] || id : (v || local.get(id) || (s && s.v))?.name || id.split(':').slice(2).join(':') };
+      return { id, v, name: id.startsWith('r:') ? regionOf(id.slice(2))?.name || id.slice(2) : id.startsWith('x:') ? sealedName(id) : (v || local.get(id) || (s && s.v))?.name || id.split(':').slice(2).join(':') };
     });
     // 같은 항목이 이미 기다리고 있으면 새 변경으로 바꾼다
     const prev = (this.held()?.changes || []).filter((x) => !named.some((n) => n.id === x.id));
@@ -1135,6 +1137,8 @@ async function route() {
       document.dispatchEvent(new Event('ht:meta')); // 먼저 눌러 둔 검색창이 이어서 목록을 받도록
       metrics.track('visit', isJ() ? { j: 1 } : undefined);
       sync.run(); // 동기화 코드를 연결했으면 다른 기기에서 바꾼 목록을 받는다
+      vaults.resume();
+      drawCmpTab();
     }
     let parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
     // 동기화 링크: 코드가 방문 기록에 남지 않게 주소를 관심단지로 바꾸고 연결한다
@@ -1150,14 +1154,15 @@ async function route() {
       : view === 'me' ? 'me'
       : view === 'find' ? 'find'
       : view === 'score' ? 'score'
+      : view === 'compare' ? 'compare'
       : view === 'policy' ? 'policy'
       : view === 'g' && parts[1] ? parts[1] : '서울';
     document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
     // 화면 종류만 기록 (기간·테마·매매/전세 보기를 바꿔 다시 그려도 같은 화면으로 센다. 집계는 기기 수 기준)
     const j = isJ() && view !== 'privacy' ? { j: 1 } : undefined;
     // 정책 타임라인은 측정 행동 종류(infra/functions/metrics)에 아직 없어 보내지 않는다.
-    // 내 조건(재무 프로필)과 단지 찾기·내 점수는 쓰는지 여부도 보내지 않는다 (로드맵 22번)
-    if (!state.keepView && !state.dealSwitch && view !== 'policy' && view !== 'me' && view !== 'find' && view !== 'score') metrics.track(view === 'r' ? 'view_region' : view === 'a' ? 'view_apt' : view === 'watch' ? 'view_watch' : view === 'privacy' ? 'view_privacy' : 'view_overview', view === 'watch' ? { n: watch.list().length, ...j } : j);
+    // 내 조건(재무 프로필)과 단지 찾기·내 점수·후보 비교는 쓰는지 여부도 보내지 않는다 (로드맵 22번)
+    if (!state.keepView && !state.dealSwitch && view !== 'policy' && view !== 'me' && view !== 'find' && view !== 'score' && view !== 'compare') metrics.track(view === 'r' ? 'view_region' : view === 'a' ? 'view_apt' : view === 'watch' ? 'view_watch' : view === 'privacy' ? 'view_privacy' : 'view_overview', view === 'watch' ? { n: watch.list().length, ...j } : j);
     state.dealSwitch = false;
     if (view === 'r') await viewRegion(parts[1], id);
     else if (view === 'a') await viewApt(parts[1], parts.slice(2).join('/'), id);
@@ -1167,6 +1172,7 @@ async function route() {
     else if (view === 'me') await viewProfile(parts.slice(1));
     else if (view === 'find') await viewFind(id);
     else if (view === 'score') await viewScore(id);
+    else if (view === 'compare') await viewCompare(parts.slice(1), id);
     else await viewOverview(tab, id);
   } catch (e) {
     if (!isStale(id)) app.innerHTML = `<div class="card err">불러오지 못했습니다: ${esc(e.message)}</div>`;
@@ -2467,6 +2473,7 @@ async function viewApt(code, key, id) {
     <div class="row">
       <h1>${esc(apt.name)}</h1>
       <button class="star ${watch.has(code, key) ? 'on' : ''}" id="star" title="관심단지에 저장 (지금 고른 평형을 관심 평형으로, 이 브라우저에 저장)" style="font-size:22px">★</button>
+      ${cmpButton(code, key, areaSel)}
       <span class="muted">${esc(apt.dong)} ${esc(apt.jibun)} · ${apt.built || '–'}년 준공</span>
       <span class="spacer"></span>${monthsSeg(months, opts)}
     </div>
@@ -2479,7 +2486,8 @@ async function viewApt(code, key, id) {
     </p>
     <div class="row" style="margin-bottom:16px"><span class="muted">전용면적</span><div class="seg" id="areas">${areas.map((a) => `<button data-a="${a.area}" class="${a.area === areaSel ? 'on' : ''}">${fmtArea(a.area, true)} <span class="muted">(${J ? `전세 ${jCount.get(a.area) || 0}건${jCur.get(a.area) ? ` · 이번 달 ${jCur.get(a.area)}건` : ''}` : a.partialOnly ? `이번 달 ${a.partialCount}건 · 신고 진행 중` : `매매 ${a.count}건${a.partialCount ? ` · 이번 달 ${a.partialCount}건` : ''}`})</span></button>`).join('')}</div>${isPy() ? ` ${tip(AREA_NOTE)}` : ''}</div>
     <p class="watch-note" id="watchNote"></p>
-    <p class="muted">조회 기간에 매매 또는 전세 거래가 있는 전용면적이에요. 거래가 없던 면적은 고를 수 없고, 조회 기간을 늘리면 더 오래전에 거래된 면적도 보여요. 원본 면적을 소수 둘째 자리까지 구분합니다.${!J && d.areas.some((a) => a.partialCount) ? ' 매매 건수는 지난달까지이고, 이번 달(신고 진행 중) 거래는 따로 셉니다.' : ''}${J && jCur.size ? ' 전세 건수는 지난달까지이고, 이번 달(신고 진행 중) 전세는 따로 셉니다.' : ''}${A.apartmentNames(code, apt.dong, apt.name, apt.jibun).length > 1 ? ` 원본 명칭: ${esc(A.apartmentNames(code, apt.dong, apt.name, apt.jibun).filter((n) => n !== apt.name).join(', '))}` : ''}</p><div id="areaView"></div><div id="nearbyCard"></div>`;
+    <p class="muted">조회 기간에 매매 또는 전세 거래가 있는 전용면적이에요. 거래가 없던 면적은 고를 수 없고, 조회 기간을 늘리면 더 오래전에 거래된 면적도 보여요. 원본 면적을 소수 둘째 자리까지 구분합니다.${!J && d.areas.some((a) => a.partialCount) ? ' 매매 건수는 지난달까지이고, 이번 달(신고 진행 중) 거래는 따로 셉니다.' : ''}${J && jCur.size ? ' 전세 건수는 지난달까지이고, 이번 달(신고 진행 중) 전세는 따로 셉니다.' : ''}${A.apartmentNames(code, apt.dong, apt.name, apt.jibun).length > 1 ? ` 원본 명칭: ${esc(A.apartmentNames(code, apt.dong, apt.name, apt.jibun).filter((n) => n !== apt.name).join(', '))}` : ''}</p><div id="areaView"></div><div id="nearbyCard"></div><div id="syncHeld"></div>${memoCard(code, key)}`;
+  renderHeld();
   Promise.all([getDevelopments(), getStations(), getCoords(code), getRenewal()]).then(([dev, st, co, rn]) => { if (!isStale(id)) nearbyCard(code, key, apt, dev, st, co, rn); });
   bindMonths(monthView, (m) => watch.setMonths(code, key, m));
   app.querySelectorAll('.copy-name').forEach((a) => a.addEventListener('click', () => {
@@ -2493,6 +2501,7 @@ async function viewApt(code, key, id) {
   const renderWatch = () => {
     const w = watch.get(code, key);
     document.getElementById('star').classList.toggle('on', !!w);
+    app.querySelector('.cmp-add').dataset.area = areaSel;
     document.querySelectorAll('#areas button').forEach((x) => x.classList.toggle('saved', !!w && x.dataset.a === w.area));
     const sel = `<b>${fmtArea(areaSel)}</b>`;
     const toWatch = '<a href="#/watch">관심단지에서 요약 보기 →</a>';
@@ -2663,6 +2672,8 @@ function viewPrivacy() {
       <li>'내 조건' 화면에 넣은 재무 정보(현금·보증금·소득·순자산·기존 대출·주택 수·가구 정보·희망 대출 조건) — 평문은 서버로 보내지 않고 측정에도 넣지 않아요. 그 화면을 썼는지도 측정하지 않아요. '다른 기기와 맞추기'를 켰을 때만 암호화한 값을 보내요(아래). '모두 지우기'나 브라우저 사이트 데이터 삭제로 지워요.</li>
       <li>'단지 찾기' 화면에 넣은 예산·면적대·지역 — 이 브라우저에서만 계산하고 서버로 보내지 않아요. 이 화면을 썼는지도 측정하지 않아요. '내 조건'의 '모두 지우기'로 함께 지워요.</li>
       <li>'내 점수' 화면의 가중치와 점수 기록(날짜·가중치·지역과 단지의 점수) — 이 브라우저에서만 계산해요. 가중치는 '다른 기기와 맞추기'를 켰을 때만 암호화해 보내고(아래), 기록은 보내지 않아요. 이 화면을 썼는지도 측정하지 않아요. 기록은 그 화면에서 하나씩 지울 수 있어요.</li>
+      <li>'후보 비교'에 담은 단지와 면적 — 이 브라우저에 두고 서버로 보내지 않아요. 비교 화면 주소에는 단지와 면적만 들어가고 재무 숫자와 메모는 넣지 않아요. 이 화면을 썼는지도 측정하지 않아요.</li>
+      <li>단지별 임장 메모와 체크리스트 — 평문은 서버로 보내지 않고 측정에도 넣지 않아요. '다른 기기와 맞추기'를 켰을 때만 암호화해 보내요(아래). 메모마다 '메모 지우기'로 지워요.</li>
       <li>'다른 기기와 맞추기'의 암호화 키 — 비밀번호로 만든 키를 꺼낼 수 없는 형태로 이 브라우저(IndexedDB)에 둬요. 비밀번호 자체는 저장하지 않아요. '이 기기에서 잊기'로 지워요.</li>
       <li>무작위 기기 ID와 첫 방문 시각 — 측정에 써요(아래).</li>
     </ul>
@@ -2671,7 +2682,7 @@ function viewPrivacy() {
     <p>관심단지 화면에서 동기화 코드를 만들거나 다른 기기의 코드로 연결한 경우에만 저장해요.</p>
     <ul>
       <li><b>관심 목록</b>: 관심단지(단지 이름·지번·지역, 관심 평형, 단지 화면 조회 기간)와 좋아요한 지역, 항목별 변경 순번, 지운 항목의 삭제 표시(90일 보관 뒤 삭제), 만든·고친 시각.</li>
-      <li><b>암호화한 내 조건과 점수 가중치</b>: '내 조건' 화면에서 비밀번호를 정한 경우에만, 이 브라우저에서 비밀번호로 암호화(PBKDF2-SHA256 60만 회 + AES-GCM 256)한 값과 키를 만드는 데 쓴 무작위 값(salt)·반복 횟수를 저장해요. 비밀번호와 암호화하기 전 값은 보내지 않아서 서버·운영자·코드를 아는 사람은 내용을 볼 수 없어요. 비밀번호를 잊으면 서버의 값은 누구도 열 수 없어요.</li>
+      <li><b>암호화한 내 조건·점수 가중치·임장 메모</b>: '내 조건' 화면에서 비밀번호를 정한 경우에만, 이 브라우저에서 비밀번호로 암호화(PBKDF2-SHA256 60만 회 + AES-GCM 256)한 값과 키를 만드는 데 쓴 무작위 값(salt)·반복 횟수를 저장해요. 비밀번호와 암호화하기 전 값은 보내지 않아서 서버·운영자·코드를 아는 사람은 내용을 볼 수 없어요. 비밀번호를 잊으면 서버의 값은 누구도 열 수 없어요. 다만 임장 메모는 어느 단지(지역 코드·동·단지 이름)의 메모인지가 암호화되지 않은 채 함께 저장돼요.</li>
       <li><b>동기화 코드</b>: 무작위로 만든 128비트 값이에요. 서버에는 코드 원문이 아니라 해시(SHA-256)만 저장하고, 코드는 주소가 아닌 요청 본문으로만 받아요. 측정용 기기 ID와 연결하지 않아요.</li>
       <li>코드나 링크를 아는 사람은 누구나 목록을 보고 고칠 수 있어요. 공유에 주의하고, 알려졌다면 재발급하세요. 재발급하면 이전 코드는 바로 무효가 돼요.</li>
       <li><b>보관과 삭제</b>: 1년간 어느 기기에서도 열지 않으면 코드와 목록을 자동으로 지워요. 관심단지 화면의 '코드 관리 → 서버에서 삭제'로 바로 지울 수도 있어요.</li>
@@ -2934,6 +2945,7 @@ document.addEventListener('ht:sync', () => {
 document.addEventListener('visibilitychange', () => {
   const c = sync.conf();
   if (!c || !sync.available()) return;
+  if (document.visibilityState !== 'visible') memoStore.flush();
   if (document.visibilityState === 'visible' ? Date.now() - sync.lastRun > 60000 : sync.pending(c).length) sync.run();
 });
 // 오프라인에서 저장한 변경은 네트워크가 돌아오면 보낸다
@@ -2959,7 +2971,7 @@ const HELD_TEXT = {
   conflict: '다른 기기에서 먼저 바뀐 항목이 있어 서버 값을 보여 주고 있어요. 이 기기에서 한 변경을 다시 적용할까요?',
   stale: '이 기기는 오래 동기화하지 않아 서버 목록을 먼저 받았어요. 그동안 이 기기에서만 한 변경을 적용할까요?',
   link: '이 기기에 있던 목록 중 동기화 목록에 없거나 다른 항목이에요. 동기화 목록에 합칠까요?',
-  vault: '이 기기에 입력해 둔 내 조건이나 점수 가중치가 다른 기기에서 저장한 값과 달라요. 지금은 다른 기기 값을 보여 주고 있어요. 이 기기 값으로 바꿀까요?',
+  vault: '이 기기에 입력해 둔 내 조건, 점수 가중치나 임장 메모가 다른 기기에서 저장한 값과 달라요. 지금은 다른 기기 값을 보여 주고 있어요. 이 기기 값으로 바꿀까요?',
 };
 function renderHeld() {
   const el = document.getElementById('syncHeld');
@@ -2987,7 +2999,7 @@ function renderHeld() {
 async function compareHeld(h) {
   const box = document.getElementById('heldCompare');
   if (!box) return;
-  const parts = [await compareHeldProfile(h), await compareHeldWeights(h)].join('');
+  const parts = [await compareHeldProfile(h), await compareHeldWeights(h), await compareHeldMemos(h)].join('');
   if (box.isConnected) box.innerHTML = parts;
 }
 const heldTitles = (h) => [h.reason === 'vault' ? '이 기기에서 입력한 값' : '이 기기에서 한 변경', '지금 보이는 값 (다른 기기)'];
@@ -3000,6 +3012,20 @@ async function compareHeldWeights(h) {
   const [a, b] = heldTitles(h);
   const col = (title, w) => `<div><b>${title} · 점수 가중치</b>${w ? `<ul><li>저장 ${fmtLocalTime(w.updated)}</li><li>${window.Score.ITEMS.map((i) => `${i.name} ${w[i.id]}`).join(' · ')}</li></ul>` : '<p class="muted">비밀번호를 넣어야 볼 수 있어요.</p>'}</div>`;
   return col(a, mine) + col(b, weightStore.get());
+}
+async function compareHeldMemos(h) {
+  const list = h.changes.filter((c) => isMemoId(c.id)).slice(0, 4);
+  if (!list.length) return '';
+  await vaultKey.load();
+  const [a, b] = heldTitles(h);
+  const col = (id, title, m, none) => `<div><b>${title} · ${esc(sealedName(id))}</b>${!m ? `<p class="muted">${none}</p>` : window.Memo.isEmpty(m) ? '<p class="muted">메모 없음</p>' : `<ul><li>저장 ${fmtLocalTime(m.updated)}</li>${m.checks.filter(window.Memo.filled).map((c) => `<li>${memoCheckText(c)}</li>`).join('')}</ul>${m.note.trim() ? `<p class="memo-text">${esc(m.note)}</p>` : ''}`}</div>`;
+  const out = [];
+  for (const { id, v } of list) {
+    let mine = v ? null : window.Memo.normalize(null);
+    try { if (v && profileVault.fits(v)) mine = window.Memo.normalize(await window.Vault.open(vaultKey.key.key, id, v)); } catch (_) { /* 열 수 없음 */ }
+    out.push(col(id, a, mine, '비밀번호를 넣어야 볼 수 있어요.'), col(id, b, memoStore.get(id), ''));
+  }
+  return out.join('');
 }
 async function compareHeldProfile(h) {
   const x = h.changes.find((c) => c.id === VAULT_ID);
@@ -3283,8 +3309,8 @@ const weightStore = {
   put(w) { try { localStorage.setItem(WEIGHTS_KEY, JSON.stringify(window.Score.normalizeWeights(w))); return true; } catch (_) { return false; } },
 };
 
-// 내 조건·가중치 암호화 동기화 (로드맵 22번 2단계, 26번). 동기화 코드의 x:profile·x:weights 항목에 암호문 상자만 둔다
-// - 키(vaultKey, 두 항목이 같이 쓴다): 비밀번호 + 상자의 salt·반복 횟수 → PBKDF2 → AES-GCM. 기기마다 비밀번호를 한 번 넣으면 IndexedDB에 키를 둔다
+// 내 조건·가중치·임장 메모 암호화 동기화 (로드맵 22번 2단계, 26번, 27번). 동기화 코드의 x:profile·x:weights·x:memo:<지역>:<단지 키> 항목에 암호문 상자만 둔다
+// - 키(vaultKey, 모든 항목이 같이 쓴다): 비밀번호 + 상자의 salt·반복 횟수 → PBKDF2 → AES-GCM. 기기마다 비밀번호를 한 번 넣으면 IndexedDB에 키를 둔다
 // - base { p, box }: 이 기기 값이 마지막으로 맞춰진 상자(box)와 그 내용(p). 암호화해 보냈거나 받아서 열 때 바뀐다
 // - 입력할 때마다 그 값과 그때의 base.box를 함께 기록해 암호화한다(seal). 암호화가 끝났을 때 지금 상자가 그 상자이거나
 //   이 기기가 만든 상자면 보낸다. 다른 기기의 상자로 바뀌었으면 받은 상자를 두고 이 입력을 충돌로 보류한다(가장 최근 입력이 남는다).
@@ -3316,11 +3342,12 @@ const vaultKey = {
     return this.chain;
   },
 };
-// id: 동기화 항목, baseKey: 기준을 두는 localStorage 키, store: { get, put }, same·normalize: 값 비교와 정리,
-// isEmpty: 이 기기에서 입력한 적이 없는 값, views: 받은 값을 바로 반영할 화면
-function makeVault({ id, baseKey, store, same, normalize, isEmpty, views }) {
+// id: 동기화 항목, bases: 기준을 두는 곳 { get, set }, store: { get, put }, same·normalize: 값 비교와 정리,
+// isEmpty: 이 기기에서 입력한 적이 없는 값, onValue: 받은 값을 화면에 바로 반영한다
+// removable: 항목 자체를 지울 수 있다(임장 메모). 다른 기기가 지우면 이 기기에서도 지운다. 내 조건·가중치는 빈 값을 암호화해 보낸다
+function makeVault({ id, bases, store, same, normalize, isEmpty, onValue, removable = false }) {
   return {
-    id, store, isEmpty,
+    id, store, isEmpty, removable,
     own: new Set(), // 이번 방문에 이 기기가 만들어 쓴 상자 (암호문으로 구별)
     get key() { return vaultKey.key; },
     set key(k) { vaultKey.key = k; },
@@ -3328,10 +3355,8 @@ function makeVault({ id, baseKey, store, same, normalize, isEmpty, views }) {
     box() { return sealed.get(id); },
     fits(box) { return !!vaultKey.key && !!box && box.salt === vaultKey.key.salt && box.it === vaultKey.key.it; },
     locked() { const b = this.box(); return !!b && !this.fits(b); },
-    base() {
-      try { const b = JSON.parse(localStorage.getItem(baseKey)); return b && typeof b === 'object' && 'p' in b ? b : null; } catch (_) { return null; }
-    },
-    setBase(b) { try { if (b) localStorage.setItem(baseKey, JSON.stringify(b)); else localStorage.removeItem(baseKey); } catch (_) { /* 저장 불가 */ } },
+    base() { const b = bases.get(); return b && typeof b === 'object' && 'p' in b ? b : null; },
+    setBase(b) { bases.set(b); },
     encrypt(p) { return window.Vault.seal(vaultKey.key.key, vaultKey.key, id, p); },
     // 지금 값을 암호화해 보낸다. 값과 기준 상자는 부른 때(입력한 때) 잡는다. expect: 기준 상자를 따로 정할 때(모두 지우기)
     seal(expect) {
@@ -3346,6 +3371,7 @@ function makeVault({ id, baseKey, store, same, normalize, isEmpty, views }) {
         const base = this.base();
         if (this.box() && base?.p && same(p, base.p)) return; // 맞춰진 값과 같다 (새 IV로 다시 만들면 괜히 바뀐 것처럼 보인다)
         const next = await this.encrypt(p);
+        if (removable && !vaults.room(id, next.ct.length)) throw new Error('임장 메모가 많아 동기화할 수 있는 크기를 넘었어요. 이 메모는 이 브라우저에만 저장했어요');
         if (ready()) this.keep(next, p, at); // 암호화하는 동안 다른 코드로 바꿨거나 다른 기기가 비밀번호를 바꿨으면 버린다. 입력은 이 브라우저에 있고 잠금을 풀 때 맞춘다
       });
     },
@@ -3360,18 +3386,52 @@ function makeVault({ id, baseKey, store, same, normalize, isEmpty, views }) {
       }
       this.own.add(boxId(next));
       sealed.set(id, next);
+      // 저장 공간이 모자라 상자를 쓰지 못했는데 기준만 바꾸면, 다음에 '다른 기기가 지운 것'으로 잘못 본다
+      if (boxId(this.box()) !== boxId(next)) throw new Error('이 브라우저의 저장 공간이 부족해 암호화한 값을 저장하지 못했어요');
       this.setBase({ p, box: next });
       return true;
+    },
+    // 항목 지우기 (removable). 평문은 바로 지우고, 서버 상자는 기준 상자와 같을 때만 지운다. 다른 기기가 그사이 고쳤으면 확인을 받는다
+    // 잠겨 있으면 서버 상자는 그대로 둔다: 비밀번호를 넣으면 서버 값이 돌아온다
+    remove() {
+      const code = sync.conf()?.code;
+      const { p = null, box: at = null } = this.base() || {};
+      store.put(normalize(null));
+      this.setBase(at ? { p: null, box: at } : null);
+      return vaultKey.run(async () => {
+        await vaultKey.load();
+        if (!code || sync.conf()?.code !== code || !vaultKey.key || vaults.locked()) return;
+        const cur = this.box();
+        if (!cur) return this.setBase(null);
+        if (boxId(cur) !== boxId(at) && !this.own.has(boxId(cur))) {
+          sync.hold('conflict', [{ id, v: null }], sync.conf());
+          return vaultKey.emit();
+        }
+        if (p && same(store.get(), p)) { store.put(normalize(null)); onValue(); } // 기다리는 동안 지우기 전 상자를 다시 열었다
+        sealed.set(id, null);
+        this.setBase(null);
+      });
     },
     // 서버에서 받은 상자를 연다
     absorb() {
       return vaultKey.run(async () => {
         await vaultKey.load();
         const box = this.box();
-        if (!box) return;
+        if (!box) {
+          if (!removable) return;
+          // 다른 기기가 지웠다. 이 기기에서 따로 고친 값(기준과 다름)은 남긴다
+          const b = this.base();
+          if (b?.p && same(store.get(), b.p)) { store.put(normalize(null)); onValue(); }
+          this.setBase(null);
+          return;
+        }
         if (!this.fits(box)) return vaultKey.emit(); // 비밀번호가 필요하다
         let got;
-        try { got = normalize(await window.Vault.open(vaultKey.key.key, id, box)); } catch (_) { vaultKey.key = null; return vaultKey.emit(); }
+        try { got = normalize(await window.Vault.open(vaultKey.key.key, id, box)); } catch (_) {
+          // 메모 하나가 깨졌다고 다른 항목까지 잠그지 않는다
+          if (removable) vaultKey.error = `${sealedName(id)}: 받은 값을 열지 못했어요`; else vaultKey.key = null;
+          return vaultKey.emit();
+        }
         const current = () => boxId(this.box()) === boxId(box); // 여는 동안 연결을 끊거나 다른 상자를 받았으면 이 값은 버린다
         if (!current()) return;
         const mine = store.get();
@@ -3387,7 +3447,7 @@ function makeVault({ id, baseKey, store, same, normalize, isEmpty, views }) {
             sync.hold('vault', [{ id, v }], sync.conf());
           }
           store.put(got);
-          if (views.test(location.hash)) route(); // 이 값으로 계산하는 화면
+          onValue();
         }
         this.setBase({ p: got, box });
         vaultKey.emit();
@@ -3395,11 +3455,89 @@ function makeVault({ id, baseKey, store, same, normalize, isEmpty, views }) {
     },
   };
 }
-const profileVault = makeVault({ id: VAULT_ID, baseKey: 'homeTrend.vaultBase', store: profileStore, same: pfSame, normalize: (v) => window.Profile.normalize(v), isEmpty: (p) => window.Profile.isEmpty(p), views: /^#\/(me|find|score)(\/|$)/ });
-const weightVault = makeVault({ id: WEIGHTS_ID, baseKey: 'homeTrend.weightsBase', store: weightStore, same: wtSame, normalize: (v) => window.Score.normalizeWeights(v), isEmpty: () => !weightStore.saved(), views: /^#\/score(\/|$)/ });
+// 기준을 항목마다 localStorage 키 하나에 둔다
+const baseAt = (k) => ({
+  get() { try { return JSON.parse(localStorage.getItem(k)); } catch (_) { return null; } },
+  set(b) { try { if (b) localStorage.setItem(k, JSON.stringify(b)); else localStorage.removeItem(k); } catch (_) { /* 저장 불가 */ } },
+});
+const redraw = (views) => () => { if (views.test(location.hash)) route(); }; // 이 값으로 계산하는 화면
+const profileVault = makeVault({ id: VAULT_ID, bases: baseAt('homeTrend.vaultBase'), store: profileStore, same: pfSame, normalize: (v) => window.Profile.normalize(v), isEmpty: (p) => window.Profile.isEmpty(p), onValue: redraw(/^#\/(me|find|score|compare)(\/|$)/) });
+const weightVault = makeVault({ id: WEIGHTS_ID, bases: baseAt('homeTrend.weightsBase'), store: weightStore, same: wtSame, normalize: (v) => window.Score.normalizeWeights(v), isEmpty: () => !weightStore.saved(), onValue: redraw(/^#\/(score|compare)(\/|$)/) });
+
+// 임장 메모 (로드맵 27번, 형식은 lib/memo.js). homeTrend.memos에 { 'x:memo:<지역>:<단지 키>': 메모 }로 두고, 항목마다 암호문 상자 하나를 맞춘다
+const MEMO_KEY = 'homeTrend.memos';
+const memoId = (code, key) => `x:memo:${code}:${key}`;
+const MEMO_ID = /^x:memo:(\d{5}):([^|]+\|.+)$/; // 서버가 받는 형식 (sync.mjs parseId)
+const isMemoId = (id) => MEMO_ID.test(id) && id.length <= 160 && id.length - 'x:memo:00000:'.length <= 120;
+const memoMap = (k) => ({
+  all() { try { const v = JSON.parse(localStorage.getItem(k)); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch (_) { return {}; } },
+  set(id, x) {
+    const v = this.all();
+    if (x) v[id] = x; else delete v[id];
+    try { if (Object.keys(v).length) localStorage.setItem(k, JSON.stringify(v)); else localStorage.removeItem(k); return true; } catch (_) { return false; }
+  },
+});
+const memoRows = memoMap(MEMO_KEY);
+const memoBases = memoMap('homeTrend.memoBase');
+const memoChanged = () => document.dispatchEvent(new Event('ht:memo'));
+const memoStore = {
+  timers: new Map(),
+  get(id) { const v = memoRows.all(); return window.Memo.normalize(Object.hasOwn(v, id) ? v[id] : null); },
+  put(id, m) { const v = window.Memo.normalize(m); return memoRows.set(id, window.Memo.isEmpty(v) ? null : v); },
+  // 최근에 고친 순
+  list() {
+    return Object.entries(memoRows.all()).filter(([id]) => isMemoId(id)).map(([id, m]) => { const [, code, key] = MEMO_ID.exec(id); return { id, code, key, memo: window.Memo.normalize(m) }; })
+      .sort((a, b) => (b.memo.updated || '').localeCompare(a.memo.updated || ''));
+  },
+  // 입력할 때마다 이 브라우저에 바로 저장하고, 암호화는 잠시 모아서 한다. 다 지우면 항목을 지운다
+  save(id, m) {
+    if (window.Memo.same(m, this.get(id))) return true;
+    if (window.Memo.isEmpty(window.Memo.normalize(m))) { this.remove(id); return true; }
+    if (!this.put(id, { ...m, updated: new Date().toISOString() })) return false;
+    clearTimeout(this.timers.get(id));
+    if (isMemoId(id)) this.timers.set(id, setTimeout(() => this.flush(id), 600));
+    return true;
+  },
+  flush(id) {
+    for (const k of id ? [id] : [...this.timers.keys()]) {
+      if (!this.timers.has(k)) continue;
+      clearTimeout(this.timers.get(k));
+      this.timers.delete(k);
+      memoVaults.of(k).seal();
+    }
+  },
+  remove(id) {
+    clearTimeout(this.timers.get(id));
+    this.timers.delete(id);
+    return memoVaults.of(id).remove();
+  },
+};
+const memoVaults = {
+  cache: new Map(), // 이번 방문에 만든 상자 기록(own)을 지키려고 다시 만들지 않는다
+  of(id) {
+    if (!this.cache.has(id)) {
+      this.cache.set(id, makeVault({
+        id, removable: true, onValue: memoChanged,
+        bases: { get: () => { const v = memoBases.all(); return Object.hasOwn(v, id) ? v[id] : null; }, set: (b) => memoBases.set(id, b) },
+        store: { get: () => memoStore.get(id), put: (m) => memoStore.put(id, m) },
+        same: (a, b) => window.Memo.same(a, b), normalize: (v) => window.Memo.normalize(v), isEmpty: (m) => window.Memo.isEmpty(m),
+      }));
+    }
+    return this.cache.get(id);
+  },
+  // 이 기기에 있거나, 서버에서 받았거나, 확인을 기다리는 메모
+  all() {
+    const ids = [...this.cache.keys(), ...Object.keys(memoRows.all()), ...Object.keys(memoBases.all()), ...Object.keys(sealed.read()), ...(sync.held()?.changes || []).map((c) => c.id)];
+    return [...new Set(ids)].filter(isMemoId).map((id) => this.of(id));
+  },
+};
+const SEALED_TOTAL = 184 * 1024; // 코드 하나의 암호문 합계 (서버 상한 MAX_SECRET_TOTAL 192KB보다 조금 작게). 넘으면 요청 전체가 거부된다
 const vaults = {
-  all: [profileVault, weightVault],
-  locked() { return this.all.some((v) => v.locked()); },
+  get all() { return [profileVault, weightVault, ...memoVaults.all()]; },
+  known: (id) => id === VAULT_ID || id === WEIGHTS_ID || isMemoId(id),
+  locked() { return Object.entries(sealed.read()).some(([id, b]) => this.known(id) && !profileVault.fits(b)); }, // 키는 모든 항목이 같이 쓴다
+  // 이 항목의 상자를 n글자로 바꿔도 서버 상한 안인지
+  room(id, n) { return Object.entries(sealed.read()).reduce((a, [k, b]) => a + (k === id ? 0 : b?.ct?.length || 0), n) <= SEALED_TOTAL; },
   // 비밀번호의 기준이 되는 상자. 비밀번호를 정하거나 바꾸면 내 조건 상자는 늘 새로 만들므로 그 키가 지금 비밀번호다
   anchor() { return profileVault.box() ? profileVault : weightVault; },
   // 기다리는 암호문을 보내도 되는지: 기준 상자와 같은 키이거나, 이 기기가 바로 그 키에서 비밀번호를 바꾼 새 키일 때
@@ -3411,7 +3549,7 @@ const vaults = {
   async resealHeld(to, open) {
     const done = new Map();
     for (const { id, v: box } of sync.held()?.changes || []) {
-      if (!box || !this.all.some((v) => v.id === id) || (box.salt === to.salt && box.it === to.it)) continue;
+      if (!box || !this.known(id) || (box.salt === to.salt && box.it === to.it)) continue;
       for (const k of await open(box)) {
         try { done.set(boxId(box), await window.Vault.seal(to.key, to, id, await window.Vault.open(k, id, box))); break; } catch (_) { /* 다음 키 */ }
       }
@@ -3424,7 +3562,7 @@ const vaults = {
   // 처음 정하기·바꾸기: 새 salt로 키를 만들고 지금 이 기기 값으로 서버 상자를 바꾼다(다른 기기는 새 비밀번호를 넣어야 한다)
   // 기준은 누른 때 보이던 상자다('비밀번호를 잊었어요'는 그 상자를 덮어쓴다). 새 상자를 모두 만든 뒤 한꺼번에 바꾸고,
   // 그동안 다른 기기의 상자를 받았으면 아무것도 바꾸지 않고 다시 하게 한다
-  // 가중치는 고친 적도 서버 상자도 없으면 보내지 않는다
+  // 가중치는 고친 적도 서버 상자도 없으면 보내지 않는다. 이 기기에 없는 메모의 상자는 새 비밀번호로 열 수 없으므로 지운다
   async setPassword(pw) {
     const code = sync.conf()?.code;
     const at = new Map(this.all.map((v) => [v, v.box()]));
@@ -3437,16 +3575,22 @@ const vaults = {
         await vaultKey.load();
         const old = vaultKey.key;
         const next = { key, salt, it, from: this.anchor().box()?.salt || null };
-        const made = [];
+        const made = [], gone = [];
+        let size = 0;
         for (const v of this.all) {
           if (v === weightVault && !v.box() && !weightStore.saved()) continue;
           const p = v.store.get();
-          made.push([v, p, await window.Vault.seal(key, next, v.id, p)]);
+          if (v.removable && v.isEmpty(p)) { if (v.box()) gone.push(v); continue; }
+          const box = await window.Vault.seal(key, next, v.id, p);
+          size += box.ct.length;
+          if (v.removable && size > SEALED_TOTAL) { size -= box.ct.length; if (v.box()) gone.push(v); continue; } // 넘치는 메모는 이 브라우저에만 둔다
+          made.push([v, p, box]);
         }
         const commitHeld = await this.resealHeld(next, () => (old ? [old.key] : []));
         const moved = (v) => { const cur = v.box(); return !!cur && boxId(cur) !== boxId(at.get(v)) && !v.own.has(boxId(cur)); };
         if (sync.conf()?.code !== code || this.all.some(moved)) throw new Error('그사이 다른 기기의 변경을 받아 비밀번호를 바꾸지 않았어요. 다시 해 주세요');
         const saved = vaultKey.remember(next); // 키는 바로 바뀌고 IndexedDB 저장만 기다린다
+        for (const v of gone) { sealed.set(v.id, null); v.setBase(null); } // 먼저 지워 자리를 만든다
         for (const [v, p, box] of made) v.keep(box, p, v.box());
         commitHeld();
         await saved;
@@ -3492,15 +3636,25 @@ const vaults = {
     this.all.forEach((v) => v.setBase(null));
     vaultKey.emit();
   },
+  // 암호화하기 전에 화면을 닫아 보내지 못한 메모를 다시 보낸다 (사이트를 열 때 한 번)
+  async resume() {
+    await vaultKey.load();
+    if (!sync.conf() || !vaultKey.key || this.locked()) return;
+    for (const { id, memo } of memoStore.list()) {
+      const v = memoVaults.of(id), b = v.base();
+      if (!(b?.p && window.Memo.same(b.p, memo))) v.seal();
+    }
+  },
 };
 sync.usable = (id, box) => vaults.usable(box);
 sync.onDropped = () => vaults.all.forEach((v) => { v.setBase(null); v.own.clear(); });
-sync.onRotated = () => { if (profileVault.box()) profileVault.seal(); if (weightStore.saved()) weightVault.seal(); };
-sync.onSealed = (ids) => { for (const v of vaults.all) if (ids.includes(v.id)) v.absorb(); };
+sync.onRotated = () => { if (profileVault.box()) profileVault.seal(); if (weightStore.saved()) weightVault.seal(); memoStore.list().forEach((m) => memoVaults.of(m.id).seal()); };
+sync.onSealed = (ids) => { for (const id of ids) (id === VAULT_ID ? profileVault : id === WEIGHTS_ID ? weightVault : isMemoId(id) ? memoVaults.of(id) : null)?.absorb(); };
 // 코드를 만들었거나, 연결한 코드에 아직 값이 없을 때만 올린다(있으면 absorb가 받아서 맞춘다)
 sync.onConnected = () => {
   if (!profileVault.box()) profileVault.seal(null);
   if (!weightVault.box() && weightStore.saved()) weightVault.seal(null);
+  for (const { id } of memoStore.list()) if (!memoVaults.of(id).box()) memoVaults.of(id).seal(null);
 };
 const pfMoney = (name, label, v, hint = '') => `<label class="pf-field"><span>${label}${hint ? ` ${tip(hint)}` : ''}</span>
   <span class="pf-input"><input type="text" inputmode="numeric" name="${name}" value="${esc(v ?? '')}" placeholder="0" autocomplete="off"><em>만원</em></span>
@@ -3642,23 +3796,23 @@ function renderVault(msg = '') {
   const LOSS = '<p class="sync-warn">비밀번호는 서버로 보내지 않아 운영자도 찾아 줄 수 없어요. 잊으면 서버의 암호문은 열 수 없고, 각 기기에 저장된 값만 남아요. 그때는 한 기기에서 새 비밀번호를 정하면 그 기기 값으로 다시 맞춰요.</p>';
   let body;
   if (!sync.conf()) {
-    body = '<p class="muted" style="margin:0">먼저 <a href="#/watch">관심단지</a> 화면에서 동기화 코드를 만들거나 다른 기기의 코드로 연결하세요. 연결하면 여기서 비밀번호를 정해 내 조건도 맞출 수 있어요.</p>';
+    body = '<p class="muted" style="margin:0">먼저 <a href="#/watch">관심단지</a> 화면에서 동기화 코드를 만들거나 다른 기기의 코드로 연결하세요. 연결하면 여기서 비밀번호를 정해 내 조건·점수 가중치·임장 메모도 맞출 수 있어요.</p>';
   } else if (!V.loading) {
     V.load().then(() => renderVault(msg));
     body = '<p class="muted" style="margin:0">확인하는 중…</p>';
   } else if (vaults.locked()) {
-    body = `<p style="margin:0">${V.key && !vaults.anchor().locked() ? '점수 가중치가 예전 비밀번호로 잠겨 있어요. 예전 비밀번호를 한 번 넣으면 지금 비밀번호로 맞춰요.' : V.key ? '다른 기기에서 비밀번호를 바꿨어요. 새 비밀번호를 넣어 주세요.' : '다른 기기에서 암호화해 둔 내 조건·가중치가 있어요. 그 기기에서 정한 비밀번호를 넣으면 이 기기로 받아요.'}</p>
+    body = `<p style="margin:0">${V.key && !vaults.anchor().locked() ? '점수 가중치나 임장 메모가 예전 비밀번호로 잠겨 있어요. 예전 비밀번호를 한 번 넣으면 지금 비밀번호로 맞춰요.' : V.key ? '다른 기기에서 비밀번호를 바꿨어요. 새 비밀번호를 넣어 주세요.' : '다른 기기에서 암호화해 둔 내 조건·점수 가중치·임장 메모가 있어요. 그 기기에서 정한 비밀번호를 넣으면 이 기기로 받아요.'}</p>
       ${pwForm('pfUnlock', '불러오기')}
       <details class="pf-reset"><summary>비밀번호를 잊었어요</summary>
-        <p class="muted">새 비밀번호를 정하면 <b>이 기기의 내 조건과 점수 가중치</b>로 서버 값을 바꿔요. 다른 기기는 새 비밀번호를 넣어야 하고, 서버에 있던 값은 사라져요.</p>
+        <p class="muted">새 비밀번호를 정하면 <b>이 기기의 내 조건·점수 가중치·임장 메모</b>로 서버 값을 바꿔요. 다른 기기는 새 비밀번호를 넣어야 하고, 서버에 있던 값은 사라져요.</p>
         ${pwForm('pfReset', '새 비밀번호로 덮어쓰기', true)}</details>`;
   } else if (V.key) {
-    body = `<p style="margin:0">켜져 있어요. 내 조건이나 점수 가중치를 고치면 이 브라우저에서 암호화해 다른 기기와 맞춰요.${V.memoryOnly ? ' 이 브라우저는 키를 저장할 수 없어 이번 방문에만 기억해요.' : ''}</p>
+    body = `<p style="margin:0">켜져 있어요. 내 조건, 점수 가중치나 임장 메모를 고치면 이 브라우저에서 암호화해 다른 기기와 맞춰요.${V.memoryOnly ? ' 이 브라우저는 키를 저장할 수 없어 이번 방문에만 기억해요.' : ''}</p>
       <div class="row sync-row"><button type="button" class="btn" data-vault="change">비밀번호 바꾸기</button><button type="button" class="btn" data-vault="forget">이 기기에서 잊기</button></div>
       <p class="muted" style="font-size:12px;margin:0">이 기기에서 잊으면 다시 비밀번호를 넣을 때까지 이 기기의 변경은 보내지 않아요. 입력한 값은 이 브라우저에 남아요.</p>
       <div id="pfChange" hidden>${pwForm('pfReset', '바꾸기', true)}<p class="muted" style="font-size:12px">바꾸면 다른 기기에서도 새 비밀번호를 한 번 넣어야 해요.</p></div>`;
   } else {
-    body = `<p style="margin:0">비밀번호를 정하면 내 조건과 점수 가중치를 이 브라우저에서 암호화해 동기화 코드에 함께 둬요. 서버와 동기화 코드를 아는 사람은 암호문만 볼 수 있어요.</p>
+    body = `<p style="margin:0">비밀번호를 정하면 내 조건·점수 가중치·임장 메모를 이 브라우저에서 암호화해 동기화 코드에 함께 둬요. 서버와 동기화 코드를 아는 사람은 암호문만 볼 수 있어요. 메모를 쓴 단지가 어디인지는 암호화하지 않아요.</p>
       ${pwForm('pfReset', '켜기', true)}${LOSS}`;
   }
   el.innerHTML = `<h2>다른 기기와 맞추기</h2>${body}<p class="muted sync-msg" role="status" id="pfVaultMsg">${esc(msg || V.error)}</p>`;
@@ -3679,13 +3833,13 @@ function renderVault(msg = '') {
     const { pw, pw2 } = e.target;
     if (pw.value.length < window.Vault.MIN_PASSWORD) return say(`비밀번호는 ${window.Vault.MIN_PASSWORD}자 이상이어야 해요.`);
     if (pw.value !== pw2.value) return say('두 비밀번호가 달라요.');
-    if (vaults.locked() && !confirm('서버에 있는 내 조건·가중치를 이 기기 값으로 바꿀까요? 서버에 있던 값은 되돌릴 수 없어요.')) return;
+    if (vaults.locked() && !confirm('서버에 있는 내 조건·점수 가중치·임장 메모를 이 기기 값으로 바꿀까요? 서버에 있던 값은 되돌릴 수 없어요.')) return;
     busy(e.target, async () => { await vaults.setPassword(pw.value); renderVault('암호화해서 보냈어요. 다른 기기에서는 이 비밀번호를 한 번 넣으면 돼요.'); });
   });
   el.onclick = async (e) => {
     const act = e.target.closest('[data-vault]')?.dataset.vault;
     if (act === 'change') el.querySelector('#pfChange').hidden = false;
-    if (act === 'forget' && confirm('이 기기에서 비밀번호(암호화 키)를 잊을까요? 입력한 내 조건과 가중치는 이 브라우저에 남아요.')) { await vaults.forget(); renderVault('이 기기에서 잊었어요.'); }
+    if (act === 'forget' && confirm('이 기기에서 비밀번호(암호화 키)를 잊을까요? 입력한 내 조건·가중치·메모는 이 브라우저에 남아요.')) { await vaults.forget(); renderVault('이 기기에서 잊었어요.'); }
   };
 }
 document.addEventListener('ht:vault', () => { if (document.getElementById('pfVault')) renderVault(); renderHeld(); });
@@ -3899,7 +4053,7 @@ function budgetContext(macro) {
   const rateFrom = saved.rate != null ? '내 조건에 넣은 값' : macroRate ? `한국은행 ${fmtYm(macroRate[0])} 평균` : '기본값';
   const s = Pf.summary(profileStore.get());
   const canCalc = s.supported && s.funds != null;
-  const optsFor = (code, over85) => ({ code, over85, rate, other: saved.other });
+  const optsFor = (code, over85) => ({ code, over85, rate, other: saved.other, repay: saved.repay === 'principal' ? 'principal' : 'level' });
   const maxMemo = new Map();
   const myMax = (code, over85) => {
     const k = `${code}|${over85}`;
@@ -3976,7 +4130,7 @@ async function viewFind(id) {
       <td data-label="마지막 계약">${fmtDate(x.last)}${isPart(x.last) ? '<span class="muted">*</span>' : ''}</td>
       <td data-label="${word()} 이하 마지막">${fmtEok(x.lastUnder.price)}<div class="muted find-sub">${fmtDate(x.lastUnder.date)}${isPart(x.lastUnder.date) ? '*' : ''}</div></td>
       <td data-label="필요 현금 여유">${signed(left)}<div class="muted find-sub">${fmtEok(x.midUnder)} 기준</div></td>
-      <td data-label=""><button type="button" class="star ${on ? 'on' : ''}" data-star="${esc(x.key)}" data-area="${x.area}" aria-pressed="${on}" aria-label="${esc(x.apt)} 관심단지에 저장" title="관심단지에 저장 (${fmtArea(x.area, true)}를 관심 평형으로)">★</button></td>
+      <td data-label=""><button type="button" class="star ${on ? 'on' : ''}" data-star="${esc(x.key)}" data-area="${x.area}" aria-pressed="${on}" aria-label="${esc(x.apt)} 관심단지에 저장" title="관심단지에 저장 (${fmtArea(x.area, true)}를 관심 평형으로)">★</button>${cmpButton(code, x.key, x.area)}</td>
     </tr>`;
   };
   function itemsHtml(r) {
@@ -4112,6 +4266,34 @@ const scoreLog = {
   save(list) { try { if (list.length) localStorage.setItem(LOG_KEY, JSON.stringify(list)); else localStorage.removeItem(LOG_KEY); return true; } catch (_) { return false; } },
 };
 
+// 지역·단지의 항목 점수 (내 점수와 후보 비교가 같이 쓴다). limit(code, over85): 예산이나 가능가
+function scoreRegionRows({ data, finder, supply, dev }, { band, codes, limit, hasBudget }) {
+  const Ln = window.Loan;
+  const ruleOf = (code) => (Ln.isLandPermit(code) ? 'permit' : Ln.isRegulated(code) ? 'regulated' : 'none');
+  return window.Finder.search(finder, { band, codes, limit, all: true }).map((r) => ({
+    code: r.code, found: r,
+    items: window.Score.regionItems({
+      row: data.regions[r.code], stock: data.regions[r.code]?.stock, supply, code: r.code, dev: dev && devOf(dev, r.code),
+      budget: hasBudget ? { under: r.under, total: r.total } : null, rule: ruleOf(r.code),
+    }),
+  }));
+}
+// from: scoreRegionRows 결과, coords: { 코드: 좌표 파일 }, only: 예산 이하 거래가 있던 단지만
+function scoreAptRows({ data, dev, coords }, from, { region = '', only = false, hasBudget }) {
+  const Sc = window.Score;
+  const avg = new Map(from.map(({ code }) => [code, Sc.devAverage(coords?.[code]?.apts, dev?.items)]));
+  return from.filter((r) => !region || r.code === region).flatMap(({ code, found, items: base }) => found.items
+    .filter((x) => !(hasBudget && only) || x.under)
+    .map((x) => ({
+      code, x,
+      items: Sc.aptItems({
+        m: data.regions[code]?.apts?.[x.key]?.[x.band], base, dev: dev?.items, devAvg: avg.get(code),
+        at: coords?.[code] && Object.hasOwn(coords[code].apts, x.key) ? coords[code].apts[x.key] : null,
+        budget: hasBudget ? { under: x.under, total: x.total } : null,
+      }),
+    })));
+}
+
 async function viewScore(id) {
   const Ln = window.Loan, Fd = window.Finder, Sc = window.Score, N = window.Nearby;
   showLoading(`<h1>내 기준 지역·단지 점수</h1>${skeleton()}`);
@@ -4130,35 +4312,13 @@ async function viewScore(id) {
   let coords = null; // 단지 순위를 처음 열 때 받는다 { 코드: 좌표 파일 }
   const short = (code) => regionOf(code).name.replace(/ \(.+\)/, '');
   const codes = () => state.meta.regions.filter((r) => cond.scope === 'all' || r.group === cond.scope).map((r) => r.code);
-  const ruleOf = (code) => (Ln.isLandPermit(code) ? 'permit' : Ln.isRegulated(code) ? 'regulated' : 'none');
   const signed = (x) => (x == null ? '–' : `${x > 0 ? '+' : ''}${(x * 100).toFixed(1)}%`);
   const ymText = (ym) => ym.slice(2).replace('-', '.');
 
   // 조건(면적대·지역)이 바뀔 때만 다시 만든다. 가중치를 바꾸면 total만 다시 계산한다
   let regionRows = [], aptRows = [];
-  function buildRegions() {
-    const found = Fd.search(finder, { band: cond.band, codes: codes(), limit, all: true });
-    regionRows = found.map((r) => ({
-      code: r.code, found: r,
-      items: Sc.regionItems({
-        row: data.regions[r.code], stock: data.regions[r.code]?.stock, supply, code: r.code, dev: dev && devOf(dev, r.code),
-        budget: hasBudget ? { under: r.under, total: r.total } : null, rule: ruleOf(r.code),
-      }),
-    }));
-  }
-  function aptList(from, region, only) {
-    const avg = new Map(from.map(({ code }) => [code, Sc.devAverage(coords?.[code]?.apts, dev?.items)]));
-    return from.filter((r) => !region || r.code === region).flatMap(({ code, found, items: base }) => found.items
-      .filter((x) => !(hasBudget && only) || x.under)
-      .map((x) => ({
-        code, x,
-        items: Sc.aptItems({
-          m: data.regions[code]?.apts?.[x.key]?.[x.band], base, dev: dev?.items, devAvg: avg.get(code),
-          at: coords?.[code] && Object.hasOwn(coords[code].apts, x.key) ? coords[code].apts[x.key] : null,
-          budget: hasBudget ? { under: x.under, total: x.total } : null,
-        }),
-      })));
-  }
+  function buildRegions() { regionRows = scoreRegionRows({ data, finder, supply, dev }, { band: cond.band, codes: codes(), limit, hasBudget }); }
+  const aptList = (from, region, only) => scoreAptRows({ data, dev, coords }, from, { region, only, hasBudget });
   const ranked = (rows, weights = w) => Sc.rank(rows.map((r) => ({ ...r, t: Sc.total(r.items, weights) })));
 
   // 항목마다 원래 숫자
@@ -4192,7 +4352,7 @@ async function viewScore(id) {
   function aptHtml(r, i) {
     const { x, code } = r, on = watch.has(code, x.key);
     return `<details class="card score-row" data-row="${code}|${esc(x.key)}|${x.band}"><summary>${scoreCell(r, i + 1)}<span class="score-name"><b>${esc(x.apt)}</b> <span class="muted">${esc(short(code))} ${esc(x.dong)}${x.built ? ` · ${x.built}년` : ''} · ${fmtArea(x.area, true)} · 거래 중간값 ${fmtEok(x.mid)}</span> ${lack(r.t)}${partial(code)}</span>${bars(r)}${big(r.t)}</summary>
-      <div class="score-body">${detail(r, true)}<p class="links find-links"><a href="#/a/${code}/${encodeURIComponent(x.key)}" data-open="${esc(x.key)}" data-code="${code}" data-area="${x.area}">단지 화면 →</a> <button type="button" class="star ${on ? 'on' : ''}" data-star="${i}" aria-pressed="${on}" aria-label="${esc(x.apt)} 관심단지에 저장" title="관심단지에 저장 (${fmtArea(x.area, true)}를 관심 평형으로)">★</button></p></div></details>`;
+      <div class="score-body">${detail(r, true)}<p class="links find-links"><a href="#/a/${code}/${encodeURIComponent(x.key)}" data-open="${esc(x.key)}" data-code="${code}" data-area="${x.area}">단지 화면 →</a> <button type="button" class="star ${on ? 'on' : ''}" data-star="${i}" aria-pressed="${on}" aria-label="${esc(x.apt)} 관심단지에 저장" title="관심단지에 저장 (${fmtArea(x.area, true)}를 관심 평형으로)">★</button> ${cmpButton(code, x.key, x.area)}</p></div></details>`;
   }
 
   let rows = [];
@@ -4367,6 +4527,289 @@ async function viewScore(id) {
   renderLog();
   await refresh();
 }
+
+// ---------- 임장 메모 (로드맵 27번, 형식은 lib/memo.js, 저장·동기화는 memoStore·memoVaults) ----------
+// 새 메모의 체크리스트는 마지막으로 고친 항목 이름을 이어 쓴다. 이 브라우저에 없으면 가장 최근 메모의 항목, 그것도 없으면 기본 항목
+const MEMO_ITEMS_KEY = 'homeTrend.memoItems';
+function memoTemplate() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(MEMO_ITEMS_KEY)); } catch (_) { /* 저장소 사용 불가 */ }
+  const list = window.Memo.labels(saved);
+  return window.Memo.blank(list.length ? list : memoStore.list()[0]?.memo.checks.map((c) => c.label) || window.Memo.DEFAULT_ITEMS);
+}
+const MEMO_MARK = { good: '○', ok: '△', bad: '✕' };
+const memoRating = (r) => (r ? `<span class="memo-mark ${r}">${MEMO_MARK[r]} ${window.Memo.RATINGS[r]}</span>` : '');
+const memoCheckText = (c) => `${esc(c.label)} ${memoRating(c.rating)}${c.text ? ` ${esc(c.text)}` : ''}`;
+const memoCheckRow = (c) => `<div class="memo-row">
+    <input type="text" class="memo-label" value="${esc(c.label)}" maxlength="${window.Memo.LABEL_MAX}" placeholder="항목 이름" aria-label="항목 이름" autocomplete="off">
+    <div class="seg" role="group" aria-label="평가">${Object.entries(window.Memo.RATINGS).map(([r, l]) => `<button type="button" data-rate="${r}" class="${c.rating === r ? 'on' : ''}" aria-pressed="${c.rating === r}">${l}</button>`).join('')}</div>
+    <input type="text" class="memo-desc" value="${esc(c.text)}" maxlength="${window.Memo.TEXT_MAX}" placeholder="적어 둘 것" aria-label="${esc(c.label)} 메모" autocomplete="off">
+    <button type="button" class="btn memo-del" data-memo-del aria-label="${esc(c.label || '빈')} 항목 지우기">✕</button>
+  </div>`;
+function memoBody(id) {
+  const saved = memoStore.get(id);
+  const m = window.Memo.isEmpty(saved) ? memoTemplate() : saved;
+  return `<div class="memo-checks">${m.checks.map(memoCheckRow).join('')}</div>
+    <button type="button" class="btn" data-memo-add>항목 더하기</button>
+    <textarea class="memo-note" rows="4" maxlength="${window.Memo.NOTE_MAX}" placeholder="본 매물의 동·층·호가, 중개사 이야기, 다시 볼 것" aria-label="자유 메모">${esc(m.note)}</textarea>
+    <div class="row"><span class="muted memo-status" role="status">${memoStatus(id)}</span><span class="spacer"></span><button type="button" class="btn" data-memo-clear ${window.Memo.isEmpty(saved) ? 'hidden' : ''}>메모 지우기</button></div>`;
+}
+function memoStatus(id) {
+  const m = memoStore.get(id);
+  const when = m.updated ? `${fmtLocalTime(m.updated)} 저장 · ` : '';
+  if (!sync.conf()) return `${when}이 브라우저에만 저장해요. <a href="#/me">다른 기기와 맞추기 →</a>`;
+  if (vaults.locked()) return `${when}이 브라우저에만 저장했어요. <a href="#/me">비밀번호를 넣으면</a> 다른 기기와 맞춰요.`;
+  if (!vaultKey.key) return `${when}이 브라우저에만 저장해요. <a href="#/me">비밀번호를 정하면</a> 암호화해 다른 기기와 맞춰요.`;
+  const b = memoVaults.of(id).base();
+  if (!window.Memo.isEmpty(m) && !(b?.p && window.Memo.same(b.p, m))) return `${when}${esc(vaultKey.error) || '암호화하는 중…'}`;
+  return `${when}암호화해서 다른 기기와 맞춰요.`;
+}
+const memoCard = (code, key, title = '임장 메모') => { const id = memoId(code, key); return `<section class="card memo" data-memo="${esc(id)}"><h2>${title}</h2><div class="memo-body">${memoBody(id)}</div></section>`; };
+function readMemo(el) {
+  return window.Memo.normalize({
+    note: el.querySelector('.memo-note').value,
+    checks: [...el.querySelectorAll('.memo-row')].map((r) => ({ label: r.querySelector('.memo-label').value, rating: r.querySelector('[data-rate].on')?.dataset.rate, text: r.querySelector('.memo-desc').value })),
+  });
+}
+const memoEls = () => [...document.querySelectorAll('[data-memo]')];
+function saveMemo(el, labelsChanged) {
+  const id = el.dataset.memo, m = readMemo(el);
+  if (labelsChanged) { try { localStorage.setItem(MEMO_ITEMS_KEY, JSON.stringify(window.Memo.labels(m.checks.map((c) => c.label)))); } catch (_) { /* 저장 불가 */ } }
+  const ok = memoStore.save(id, m);
+  el.querySelector('[data-memo-clear]').hidden = window.Memo.isEmpty(memoStore.get(id));
+  el.querySelector('.memo-status').innerHTML = ok ? memoStatus(id) : `${NO_SAVE} 화면을 닫으면 사라져요.`;
+  memoChanged();
+}
+app.addEventListener('input', (e) => {
+  const el = e.target.closest('[data-memo]');
+  if (el) saveMemo(el, e.target.classList.contains('memo-label'));
+});
+app.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-memo]');
+  if (!el) return;
+  const rate = e.target.closest('[data-rate]');
+  if (rate) {
+    const on = !rate.classList.contains('on'); // 고른 것을 다시 누르면 지운다
+    rate.parentElement.querySelectorAll('button').forEach((b) => { b.classList.toggle('on', on && b === rate); b.setAttribute('aria-pressed', on && b === rate); });
+    saveMemo(el);
+  } else if (e.target.closest('[data-memo-del]')) {
+    const row = e.target.closest('.memo-row');
+    if (row.querySelector('.on') || row.querySelector('.memo-desc').value.trim()) { if (!confirm('이 항목에 적은 내용도 지울까요?')) return; }
+    row.remove();
+    saveMemo(el, true);
+  } else if (e.target.closest('[data-memo-add]')) {
+    const box = el.querySelector('.memo-checks');
+    if (box.children.length >= window.Memo.ITEMS_MAX) { el.querySelector('.memo-status').textContent = `항목은 ${window.Memo.ITEMS_MAX}개까지 둘 수 있어요.`; return; }
+    box.insertAdjacentHTML('beforeend', memoCheckRow({ label: '', rating: null, text: '' }));
+    box.lastElementChild.querySelector('.memo-label').focus();
+  } else if (e.target.closest('[data-memo-clear]')) {
+    const on = sync.conf() && vaultKey.key && !vaults.locked();
+    if (!confirm(on ? '이 단지의 임장 메모를 지울까요? 다른 기기에서도 지워지고 되돌릴 수 없어요.' : sync.conf() && memoVaults.of(el.dataset.memo).box() ? '이 기기의 임장 메모를 지울까요? 서버의 암호문은 남아 있어 비밀번호를 넣으면 다시 받아요.' : '이 단지의 임장 메모를 지울까요? 되돌릴 수 없어요.')) return;
+    memoStore.remove(el.dataset.memo);
+    el.querySelector('.memo-body').innerHTML = memoBody(el.dataset.memo);
+    memoChanged();
+  }
+});
+// 다른 기기나 다른 탭에서 바뀐 메모: 화면의 내용과 다를 때만 다시 그린다 (입력 중인 칸을 건드리지 않게)
+document.addEventListener('ht:memo', () => {
+  for (const el of memoEls()) {
+    const id = el.dataset.memo, shown = readMemo(el), saved = memoStore.get(id);
+    if (window.Memo.same(shown, saved) || (window.Memo.isEmpty(shown) && window.Memo.isEmpty(saved))) continue;
+    el.querySelector('.memo-body').innerHTML = memoBody(id);
+  }
+});
+const drawMemoStatus = () => memoEls().forEach((el) => { el.querySelector('.memo-status').innerHTML = memoStatus(el.dataset.memo); });
+document.addEventListener('ht:vault', drawMemoStatus);
+document.addEventListener('ht:sync', drawMemoStatus);
+window.addEventListener('storage', (e) => { if (e.key === MEMO_KEY) memoChanged(); if (e.key === CMP_KEY) drawCmpTab(); });
+
+// ---------- 후보 비교 (로드맵 27번, 형식과 계산은 lib/compare.js) ----------
+// 담은 후보는 이 브라우저에만 둔다. 주소에는 단지와 면적만 넣고, 측정에는 이 화면을 썼는지도 보내지 않는다
+const CMP_KEY = 'homeTrend.compare';
+const cmpStore = {
+  get() { try { return window.Compare.normalize(JSON.parse(localStorage.getItem(CMP_KEY))); } catch (_) { return window.Compare.normalize(null); } },
+  set(v) { try { localStorage.setItem(CMP_KEY, JSON.stringify(window.Compare.normalize(v))); drawCmpTab(); return true; } catch (_) { return false; } },
+  has(code, key) { key = A.canonicalKey(code, key, state.complexes?.[code]); return this.get().items.some((x) => x.code === code && x.key === key); },
+  // 담거나 뺀다. 처음 담는 단지의 면적으로 비교할 면적대를 정한다. 결과: 'on' | 'off' | 'full' | 'fail'
+  toggle(code, key, area) {
+    key = A.canonicalKey(code, key, state.complexes?.[code]);
+    const v = this.get();
+    const rest = v.items.filter((x) => !(x.code === code && x.key === key));
+    if (rest.length < v.items.length) return this.set({ ...v, items: rest }) ? 'off' : 'fail';
+    if (rest.length >= window.Compare.MAX) return 'full';
+    return this.set({ band: !rest.length && area ? window.Finder.bandOf(Number(area)) : v.band, items: [...rest, { code, key, area }] }) ? 'on' : 'fail';
+  },
+};
+function drawCmpTab() { const n = cmpStore.get().items.length; document.getElementById('cmpCount').textContent = n ? ` ${n}` : ''; }
+const cmpLabel = (on) => (on ? '✓ 비교' : '+ 비교');
+const cmpButton = (code, key, area) => {
+  const on = cmpStore.has(code, key);
+  return `<button type="button" class="btn cmp-add ${on ? 'on' : ''}" data-code="${code}" data-key="${esc(key)}" data-area="${esc(area || '')}" aria-pressed="${on}" title="후보 비교에 담거나 빼기 (${window.Compare.MAX}곳까지)">${cmpLabel(on)}</button>`;
+};
+app.addEventListener('click', (e) => {
+  const b = e.target.closest('.cmp-add');
+  if (!b) return;
+  const { code, key, area } = b.dataset;
+  const r = cmpStore.toggle(code, key, area || null);
+  if (r === 'full' || r === 'fail') {
+    b.textContent = r === 'full' ? `${window.Compare.MAX}곳까지예요` : '저장할 수 없어요';
+    setTimeout(() => { b.textContent = cmpLabel(b.classList.contains('on')); }, 2000);
+    return;
+  }
+  app.querySelectorAll('.cmp-add').forEach((x) => { if (x.dataset.code === code && x.dataset.key === key) { x.classList.toggle('on', r === 'on'); x.setAttribute('aria-pressed', r === 'on'); x.textContent = cmpLabel(r === 'on'); } });
+});
+
+const CMP_DEVS = 4; // 칸 하나에 보여 줄 호재 수
+async function viewCompare(parts, id) {
+  const Cp = window.Compare, Ln = window.Loan, Fd = window.Finder, Sc = window.Score, N = window.Nearby, Mm = window.Memo;
+  const fromUrl = Cp.parse(parts);
+  const mineNow = cmpStore.get();
+  if (fromUrl && !mineNow.items.length) cmpStore.set(fromUrl);
+  let cur = fromUrl || mineNow;
+  const own = !fromUrl || !mineNow.items.length || Cp.sameItems(cur.items, mineNow.items); // 주소의 후보가 내가 담아 둔 후보와 같은지
+  const address = () => history.replaceState(null, '', cur.items.length ? Cp.href(cur) : '#/compare');
+  if (!fromUrl && cur.items.length) address();
+  // 고친 후보·면적: 주소를 바꾸고, 담아 둔 후보를 보고 있으면 함께 저장한다
+  const update = (next) => {
+    cur = Cp.normalize(next);
+    if (own) cmpStore.set(cur);
+    address();
+    state.keepView = true;
+    route();
+  };
+  showLoading(`<h1>후보 비교</h1>${skeleton()}`);
+
+  const codes = [...new Set(cur.items.map((x) => x.code))].filter(regionOf);
+  const [finder, data, macro, supply, dev, stations, coordList, details] = await Promise.all([
+    getFinder(), getScore(), getMacro(), getSupply(), getDevelopments(), getStations(), Promise.all(codes.map(getCoords)),
+    Promise.all(cur.items.map(async (x) => {
+      try { requireRegion(x.code); return await getApt(x.code, x.key, 36, true); } catch (e) { return { error: e.message }; }
+    })),
+  ]);
+  if (isStale(id)) return;
+  destroyCharts();
+  const coords = Object.fromEntries(codes.map((c, i) => [c, coordList[i]]));
+  const { s, rate, rateFrom, canCalc, optsFor, myMax } = budgetContext(macro);
+  // 점수의 예산은 내 점수 화면과 같은 기준: 단지 찾기에 직접 넣은 예산이 있으면 그 값
+  const budget = findStore.get().budget;
+  const hasBudget = !!budget || canCalc;
+  const weights = weightStore.get();
+  const from = data && scoreRegionRows({ data, finder, supply, dev }, { band: cur.band, codes, limit: (c, over85) => budget ?? myMax(c, over85) ?? 0, hasBudget });
+  const scored = data ? scoreAptRows({ data, dev, coords }, from, { hasBudget }) : [];
+  const over85 = Fd.isOver85(cur.band);
+  const partYm = finder.partial;
+  const day = (d) => `${fmtDate(d)}${partYm && d.slice(0, 7).replace('-', '') === partYm ? '*' : ''}`;
+  const few = (n) => (n < Cp.FEW ? ' <span class="tag">거래 적음</span>' : '');
+  const sub = (html) => (html ? `<div class="muted find-sub">${html}</div>` : '');
+  const none = (text = '자료 없음') => `<span class="muted">${text}</span>`;
+
+  const cols = cur.items.map((x, i) => {
+    const d = details[i], region = regionOf(x.code);
+    const key = d.apt?.key || x.key;
+    const col = { ...x, i, key, region, name: key.split('|').slice(1).join('|'), dong: key.split('|')[0], id: memoId(x.code, key), error: d.error };
+    if (d.error) return col;
+    const rents = A.markBulk([...d.rents, ...d.partialRents].filter(A.isJeonse), () => true);
+    const sum = Cp.summarize({ trades: [...d.trades, ...d.partial], rents, from: finder.from, band: cur.band, want: x.area });
+    const calc = s.supported && sum.sale ? Ln.evaluate(s, { ...optsFor(x.code, over85), price: sum.sale.mid }) : null;
+    const row = scored.find((r) => r.code === x.code && r.x.key === key && r.x.band === cur.band);
+    const at = coords[x.code] && Object.hasOwn(coords[x.code].apts, key) ? coords[x.code].apts[key] : null;
+    return { ...col, apt: d.apt, sum, calc, at, score: row && Sc.total(row.items, weights) };
+  });
+  const noCalc = () => (!s.supported ? none(s.empty ? '내 조건 입력 필요' : '무주택 실거주만 계산') : none('기준 가격 없음'));
+
+  const ROWS = [
+    ['비교 면적', (c) => (!c.sum.areas.length ? none('이 면적대 거래 없음') : c.sum.areas.length === 1 ? fmtArea(c.sum.area, true) : `<select data-area-of="${c.i}" aria-label="${esc(c.name)} 비교 면적">${c.sum.areas.map((a) => `<option value="${a}" ${a === c.sum.area ? 'selected' : ''}>${fmtArea(a, true)}</option>`).join('')}</select>`)],
+    ['최근 가격', ({ sum: { sale, area } }) => (!sale ? none('최근 3년 이 면적 매매 없음') : `<b class="cmp-big num">${fmtEok(sale.mid)}</b>${sub(`평당 ${fmtMan(sale.mid / (Number(area) / PYEONG))}${sale.min < sale.max ? ` · ${fmtEok(sale.min)} ~ ${fmtEok(sale.max)}` : ''}`)}${sale.old ? sub('<span class="tag high">최근 거래 없음</span> 그 전 마지막 거래들의 중간값') : ''}`)],
+    ['거래 수', ({ sum: { sale } }) => (!sale ? '–' : sale.old ? `0건${sub(`가격은 ${fmtDate(sale.since)} 뒤 ${sale.n}건으로 계산`)}` : `${sale.n}건${few(sale.n)}`)],
+    ['마지막 계약', ({ sum: { last } }) => (last ? `${day(last.date)}${sub(`${last.floor}층 ${fmtEok(last.price)}`)}` : '–')],
+    ['필요 현금', ({ calc }) => (calc ? `<b class="num">${fmtEok(calc.need)}</b>${sub(`세금·비용 ${fmtEok(Math.round(calc.costs))} 포함`)}` : noCalc())],
+    ['내 자금 대비', ({ calc }) => (!calc ? noCalc() : calc.left == null ? none('자금 입력 필요') : calc.left >= 0 ? `<b class="down num">${fmtEok(calc.left)} 남음</b>` : `<b class="up num">${fmtEok(-calc.left)} 부족</b>`)],
+    ['최대 대출', ({ calc }) => (calc ? `<span class="num">${fmtEok(calc.loan)}</span>${sub(`${BINDING[calc.binding]} 한도에 걸림`)}` : noCalc())],
+    ['월 부담', ({ calc }) => (calc ? `<span class="num">${fmtMan(calc.pay)}</span>${sub(`${optsFor('').repay === 'principal' ? '원금균등 첫 달' : '원리금균등'}${calc.payRatio != null ? ` · 첫해 소득의 ${fmtPct(calc.payRatio, 0)}` : ''}`)}` : noCalc())],
+    ['전세가율', ({ sum: { ratio, jeonse, sale } }) => `${ratio != null ? `<span class="num">${fmtPct(ratio, 0)}</span>${jeonse.n < Cp.FEW || sale.n < Cp.FEW ? few(0) : ''}` : none('계산할 거래 없음')}${jeonse ? sub(`전세 중간값 ${fmtEok(jeonse.mid)} (${jeonse.n}건)`) : ''}`],
+    ['가까운 역', ({ at }) => (!stations ? none('자료를 받지 못했어요') : !at ? none('위치 자료 없음') : N.nearStations(at, stations.items).slice(0, 2).map((x) => `<div>${esc(x.name.endsWith('역') ? x.name : `${x.name}역`)} <span class="muted num">${N.fmtDistance(x.m)}</span></div>`).join(''))],
+    ['호재', (c) => {
+      if (!dev) return none('자료를 받지 못했어요');
+      const list = c.at ? N.nearDevelopments(c.at, dev.items).map(({ item: p, m }) => [p, m]) : devOf(dev, c.code).filter((p) => p.stage !== '개통·준공').map((p) => [p, null]);
+      const rows = list.slice(0, CMP_DEVS).map(([p, m]) => `<li>${esc(p.name)} <span class="muted">${esc(p.stage)}${m != null ? ` · ${N.fmtDistance(m)}` : ''}<br>${devDue(p)}</span></li>`).join('');
+      return `${c.at ? '' : sub('위치 자료가 없어 지역 전체 사업이에요')}${rows ? `<ul class="cmp-devs">${rows}</ul>` : none(c.at ? '반경 안에 위치를 아는 사업 없음' : '정리해 둔 사업 없음')}${list.length > CMP_DEVS ? sub(`외 ${list.length - CMP_DEVS}건`) : ''}`;
+    }],
+    ['입주 물량 <small>(지역)</small>', (c) => {
+      const x = Sc.supplyItem(supply, c.code, data?.regions[c.code]?.stock);
+      return x.s == null ? none() : `<span class="num">${x.units.toLocaleString()}세대</span>${sub(`${x.from.slice(2).replace('-', '.')}~${x.to.slice(2).replace('-', '.')} · 기존 세대의 연 ${(x.perYear * 100).toFixed(1)}%`)}`;
+    }],
+    ['토지거래허가', (c) => { const z = Ln.landPermitZone(c.code); return z ? `<span class="tag high" style="margin:0">허가구역</span>${sub(`~${fmtDate(z.until)} 지정 · 실거주 ${Ln.RULES.landPermit.residenceYears}년`)}` : `아님${sub(Ln.isRegulated(c.code) ? '규제지역이에요' : '규제지역도 아니에요')}`; }],
+    ['내 점수', ({ score }) => (!data ? none('자료를 받지 못했어요') : !score ? none('최근 거래가 없어 계산하지 않음') : !score.ranked ? none('자료가 모자라 계산하지 않음') : `<b class="num">${score.score.toFixed(1)}</b>${score.missing.length ? sub(`${score.missing.map((k) => Sc.ITEMS.find((x) => x.id === k).name).join('·')} 빠짐`) : ''}`)],
+  ];
+  const cell = (c, fn) => `<td>${c.error ? '<span class="muted">–</span>' : fn(c)}</td>`;
+  const head = (c) => `<th scope="col"><a href="#/a/${c.code}/${encodeURIComponent(c.key)}" data-open="${c.i}">${esc(c.name)}</a>
+      <div class="muted find-sub">${c.region ? esc(regionShort(c.code)) : esc(c.code)} ${esc(c.dong)}${c.apt?.built ? ` · ${c.apt.built}년` : ''}</div>
+      ${c.region && (hasMissing(c.code) || finder.missing.includes(c.code)) ? '<span class="tag" style="margin:0">일부 달 자료 누락</span>' : ''}
+      ${c.error ? `<div class="err find-sub">${esc(c.error)}</div>` : ''}
+      <button type="button" class="btn cmp-del" data-cmp-del="${c.i}" aria-label="${esc(c.name)} 후보에서 빼기">빼기</button></th>`;
+  function memoRowsHtml() {
+    const memos = cols.map((c) => memoStore.get(c.id));
+    const labels = Mm.rows(memos);
+    const row = (label, fn) => `<tr><th scope="row">${label}</th>${memos.map((m) => `<td>${fn(m)}</td>`).join('')}</tr>`;
+    if (!labels.length && !memos.some((m) => m.note.trim())) return `<tr class="cmp-group"><th scope="row">임장 메모</th><td colspan="${cols.length}" class="muted">아직 없어요. 아래에서 단지마다 적으면 여기에 나란히 보여요.</td></tr>`;
+    return `<tr class="cmp-group"><th scope="row">임장 메모</th><td colspan="${cols.length}"></td></tr>
+      ${labels.map((l) => row(esc(l), (m) => m.checks.filter((x) => x.label === l && Mm.filled(x)).map((x) => `${memoRating(x.rating)}${x.text ? `<div>${esc(x.text)}</div>` : ''}`).join('') || '<span class="muted">–</span>')).join('')}
+      ${memos.some((m) => m.note.trim()) ? row('자유 메모', (m) => (m.note.trim() ? `<div class="memo-text">${esc(m.note)}</div>` : '<span class="muted">–</span>')) : ''}`;
+  }
+
+  // 더할 수 있는 단지: 관심단지와 메모를 쓴 단지
+  const inCur = (code, key) => cols.some((c) => c.code === code && c.key === key);
+  const pickable = new Map();
+  for (const w of watch.list()) if (regionOf(w.code) && !inCur(w.code, w.key)) pickable.set(`${w.code}:${w.key}`, { code: w.code, key: w.key, area: w.area || null, from: '관심단지' });
+  const memos = memoStore.list().filter((m) => regionOf(m.code));
+  for (const m of memos) if (!inCur(m.code, m.key) && !pickable.has(`${m.code}:${m.key}`)) pickable.set(`${m.code}:${m.key}`, { code: m.code, key: m.key, area: null, from: '메모를 쓴 단지' });
+  const picks = [...pickable.values()];
+  const group = (label) => { const l = picks.filter((x) => x.from === label); return l.length ? `<optgroup label="${label}">${l.map((x) => `<option value="${picks.indexOf(x)}">${esc(x.key.split('|').slice(1).join('|'))} (${esc(regionShort(x.code))})</option>`).join('')}</optgroup>` : ''; };
+  const full = cur.items.length >= Cp.MAX;
+  const why = s.empty || (!s.supported && s.profile.homes == null) ? '필요 현금·대출·월 부담은 내 조건에 자금·소득·주택 수를 넣으면 계산해요.'
+    : !s.supported ? '필요 현금·대출·월 부담은 무주택 실거주 매수만 계산해요. 내 조건의 주택 수와 실거주 목적을 확인해 주세요.'
+      : s.funds == null ? '내 조건에 쓸 수 있는 자금을 넣으면 남는 돈과 부족한 돈을 함께 보여 줘요.' : s.income == null ? '연소득이 없어 DSR 한도를 빼고 계산했어요. 실제 대출은 더 적을 수 있어요.' : '';
+  const openMemos = (state.cmpMemoOpen ||= new Set()); // 펼친 메모 (이번 방문에서만)
+  const others = memos.filter((m) => !inCur(m.code, m.key));
+
+  app.innerHTML = `<h1>후보 비교</h1>
+    <p class="pf-private">계산과 메모는 <b>이 기기의 브라우저에서만</b> 다루고, 주소에는 단지와 면적만 들어가요. <a href="#/me">내 조건</a>에서 다른 기기와 맞추기를 켜면 메모를 암호화해서 맞춰요.${isJ() ? ' 이 화면은 전세 보기에서도 매매 기준이에요.' : ''}</p>
+    <div id="syncHeld"></div>
+    ${own ? '' : `<div class="card row"><span>주소에 담긴 후보를 보고 있어요. 담아 둔 후보 ${mineNow.items.length}곳은 그대로예요.</span><span class="spacer"></span><button type="button" class="btn" id="cmpTake">이 후보로 바꾸기</button><a href="#/compare" class="btn">담아 둔 후보 보기</a></div>`}
+    <section class="card"><div class="pf-grid">
+      <label class="pf-field"><span>비교할 면적대 (전용)</span><select id="cmpBand">${Fd.BANDS.map((b) => `<option value="${b.id}" ${b.id === cur.band ? 'selected' : ''}>${bandName(b.id)}</option>`).join('')}</select></label>
+      <label class="pf-field"><span>후보 더하기 (${cur.items.length} / ${Cp.MAX})</span><select id="cmpPick" ${full || !picks.length ? 'disabled' : ''}><option value="">${full ? `${Cp.MAX}곳을 모두 골랐어요` : picks.length ? '관심단지·메모한 단지에서 고르기' : '고를 관심단지가 없어요'}</option>${group('관심단지')}${group('메모를 쓴 단지')}</select></label>
+    </div><p class="muted pf-fine">단지 화면, <a href="#/find">단지 찾기</a>, <a href="#/score">내 점수</a>의 '+ 비교' 버튼으로도 담을 수 있어요.</p>
+    ${why && cols.length ? `<p class="find-need">${why} <a href="#/me">내 조건 넣기 →</a></p>` : ''}</section>
+    ${cols.length ? `<div class="card table-wrap cmp-wrap" tabindex="0" role="region" aria-label="후보 비교표"><table class="cmp" style="--n:${cols.length}"><thead><tr><th></th>${cols.map(head).join('')}</tr></thead>
+      <tbody>${ROWS.map(([label, fn]) => `<tr><th scope="row">${label}</th>${cols.map((c) => cell(c, fn)).join('')}</tr>`).join('')}</tbody>
+      <tbody id="cmpMemo">${memoRowsHtml()}</tbody></table></div>
+    ${cols.length === 1 ? '<p class="find-need">한 곳 더 담으면 나란히 비교할 수 있어요.</p>' : ''}
+    <h2>임장 메모 쓰기</h2>
+    ${cols.filter((c) => c.region).map((c) => `<details class="cmp-memo" data-memo-open="${esc(c.id)}" ${openMemos.has(c.id) ? 'open' : ''}><summary>${esc(c.name)} <span class="muted">${c.region ? esc(regionShort(c.code)) : ''} ${esc(c.dong)}</span></summary>${memoCard(c.code, c.key, esc(c.name))}</details>`).join('')}
+    <ul class="pf-notes muted">
+      <li><b>지난 거래이며, 지금 살 수 있는 매물의 가격이 아니에요.</b> 최근 가격은 ${fmtDate(finder.from)} 뒤(최근 ${finder.months}개월과 이번 달) 같은 면적 매매의 중간값이에요. 직거래와 일괄 거래는 뺐어요. *는 신고가 끝나지 않은 이번 달 계약이에요.</li>
+      <li>필요 현금·대출·월 부담은 최근 가격으로 산다고 보고 계산했어요. 대출 금리 ${rate}% (${rateFrom}). 참고값이며 실제 한도·금리는 금융기관 심사로 정해져요. 규칙 기준일 ${fmtDate(Ln.RULES.asOf)}</li>
+      <li>전세가율은 같은 기간, 같은 면적의 전세와 매매 중간값을 나눈 값이에요. 내 점수는 면적대 전체로 계산해 숫자가 조금 다를 수 있어요. 점수는 앞으로의 가격을 뜻하지 않아요.</li>
+      <li>거리는 단지 중심에서 잰 직선거리예요. 위치를 모르는 새 역은 빠져요. ${supply ? `입주 물량은 임대를 포함한 추정치예요 (${fmtDate(supply.asOf)} 기준). ` : ''}위치 자료 ${outLink('https://www.openstreetmap.org/copyright', '© OpenStreetMap contributors')}, ${outLink('https://docs.overturemaps.org/attribution/', 'Overture Maps')}</li>
+    </ul>` : '<p class="card muted">아직 담은 후보가 없어요. 2~4곳을 담으면 가격, 필요 현금, 대출, 호재, 임장 메모를 나란히 볼 수 있어요.</p>'}
+    ${others.length ? `<section class="card"><h2>메모를 쓴 다른 단지</h2><ul class="pf-notes">${others.map((m) => `<li><a href="#/a/${m.code}/${encodeURIComponent(m.key)}">${esc(m.key.split('|').slice(1).join('|'))}</a> <span class="muted">${esc(regionShort(m.code))} · ${fmtLocalTime(m.memo.updated)}</span></li>`).join('')}</ul></section>` : ''}`;
+  renderHeld();
+  state.cmpMemoDraw = () => { const el = document.getElementById('cmpMemo'); if (el) el.innerHTML = memoRowsHtml(); };
+
+  document.getElementById('cmpBand').addEventListener('change', (e) => update({ ...cur, band: e.target.value }));
+  document.getElementById('cmpPick').addEventListener('change', (e) => { const x = picks[e.target.value]; if (x) update({ ...cur, items: [...cur.items, x] }); });
+  document.getElementById('cmpTake')?.addEventListener('click', () => { cmpStore.set(cur); route(); });
+  const table = app.querySelector('.cmp');
+  table?.addEventListener('change', (e) => { const i = e.target.dataset.areaOf; if (i != null) update({ ...cur, items: cur.items.map((x, k) => (k === +i ? { ...x, area: e.target.value } : x)) }); });
+  table?.addEventListener('click', (e) => {
+    const del = e.target.closest('[data-cmp-del]'), link = e.target.closest('[data-open]');
+    if (del) update({ ...cur, items: cur.items.filter((_, k) => k !== +del.dataset.cmpDel) });
+    if (link) { const c = cols[+link.dataset.open]; if (c.sum?.area) state.aptArea = { ...(state.aptArea || {}), [`${c.code}:${c.key}`]: c.sum.area }; }
+  });
+  app.querySelectorAll('.cmp-memo').forEach((d) => d.addEventListener('toggle', () => { if (d.open) openMemos.add(d.dataset.memoOpen); else openMemos.delete(d.dataset.memoOpen); }));
+}
+document.addEventListener('ht:memo', () => state.cmpMemoDraw?.());
 
 initDeal();
 initUnit();
