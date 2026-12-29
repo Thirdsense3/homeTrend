@@ -806,6 +806,115 @@ test('메모: 암호화하기 전에 화면을 닫았으면 다음에 열 때 �
   assert.equal((await serverMemo(srv, k, M1)).note, '닫기 직전');
 });
 
+// 리뷰 (27번): 지우는 도중에 화면을 닫거나, 잠겼거나, 비밀번호를 바꾸는 경우
+// 같은 저장소로 화면을 다시 연다. 키(IndexedDB)는 손으로 옮긴다
+const reopen = (srv, b) => { const c = browser(srv.fetch); Object.assign(c.storage, b.storage); c.vaultKey.key = b.vaultKey.key; return c; };
+
+test('메모: 지우자마자 화면을 닫아도 다음에 열 때 이어서 지운다', async () => {
+  const { srv, b, pause } = await vaultDevice();
+  await write(b, M1, '지울 메모');
+  const p = pause();
+  b.profileStore.set({ cash: 200 }); // 앞선 암호화가 끝나지 않아 지우기가 기다린다
+  await p.inside;
+  b.memoStore.remove(M1);
+  const c = reopen(srv, b);
+  await c.vaults.resume();
+  await flush(c);
+  assert.equal(serverBox(srv, M1), null);
+  assert.equal(c.memoStore.get(M1).note, '');
+  assert.ok(!JSON.stringify(c.storage).includes('지울 메모'));
+  p.release();
+});
+
+test('메모: 화면을 닫은 사이 다른 기기가 고쳤으면 지우기 전에 묻는다', async () => {
+  const { srv, b, k, pause } = await vaultDevice();
+  await write(b, M1, '지울 메모');
+  const p = pause();
+  b.profileStore.set({ cash: 200 });
+  await p.inside;
+  b.memoStore.remove(M1);
+  otherDevice(srv, M1, await V.seal(k.key, k, M1, { note: '다른 기기' }));
+  const c = reopen(srv, b);
+  await flush(c); // 받기가 먼저 끝난 경우
+  await c.vaults.resume();
+  await flush(c);
+  assert.equal((await serverMemo(srv, k, M1)).note, '다른 기기');
+  assert.equal(c.memoStore.get(M1).note, '다른 기기');
+  assert.equal(heldBox(c, M1), null);
+  p.release();
+});
+
+test('메모: 잠긴 동안 지운 메모는 비밀번호를 넣으면 지우고, 그사이 바뀌었으면 묻는다', async () => {
+  for (const changed of [false, true]) {
+    const { srv, b, k } = await vaultDevice();
+    await write(b, M1, '지울 메모');
+    if (changed) otherDevice(srv, M1, await V.seal(k.key, k, M1, { note: '다른 기기' }));
+    await b.vaults.forget();
+    b.memoStore.save(M1, { note: '잠긴 동안' }); // 잊은 뒤에는 기준이 없다
+    await b.memoStore.remove(M1);
+    await flush(b);
+    await b.vaults.unlock('correct horse');
+    await flush(b);
+    assert.ok(serverBox(srv, M1), '모르는 값은 확인 없이 지우지 않는다');
+    assert.equal(heldBox(b, M1), null);
+    b.sync.applyHeld();
+    await flush(b);
+    assert.equal(serverBox(srv, M1), null);
+    assert.equal(b.memoStore.get(M1).note, '');
+  }
+  // 기준을 아는 채로 잠긴 경우: 다른 기기가 내 조건만 새 비밀번호로 바꿨다
+  const { srv, b } = await vaultDevice();
+  await write(b, M1, '지울 메모');
+  const salt = V.newSalt();
+  const k2 = { key: await V.deriveKey('new password 2', salt, V.ITER), salt, it: V.ITER };
+  otherDevice(srv, 'x:profile', await V.seal(k2.key, k2, 'x:profile', { cash: 300 }));
+  await flush(b);
+  await b.memoStore.remove(M1);
+  assert.ok(serverBox(srv, M1));
+  await b.vaults.unlock('new password 2');
+  await flush(b);
+  assert.equal(serverBox(srv, M1), null);
+  assert.equal(b.memoStore.get(M1).note, '');
+  assert.equal(b.sync.held(), null);
+});
+
+test('메모: 비밀번호를 바꾸는 동안 다른 기기가 지우면 되살리지 않고 다시 하게 한다', async () => {
+  const { srv, b, pause } = await vaultDevice();
+  await write(b, M1, '지울 메모');
+  const p = pause();
+  const changing = b.vaults.setPassword('new password 1');
+  await p.inside;
+  otherDevice(srv, M1, null);
+  await b.sync.run();
+  await settle(b);
+  p.release();
+  await assert.rejects(changing, /다시 해 주세요/);
+  await flush(b);
+  assert.equal(serverBox(srv, M1), null);
+  assert.equal(b.memoStore.get(M1).note, '');
+});
+
+test('메모: 비밀번호를 바꾸는 동안 고치거나 지운 메모도 새 키로 맞는다', async () => {
+  const { srv, b, pause } = await vaultDevice();
+  await write(b, M1, '처음');
+  await write(b, M2, '지울 메모');
+  const p = pause();
+  const changing = b.vaults.setPassword('new password 1');
+  await p.inside;
+  b.memoStore.save(M1, { note: '마지막 입력' });
+  b.memoStore.flush();
+  b.memoStore.remove(M2);
+  p.release();
+  await changing;
+  await flush(b);
+  await flush(b);
+  assert.equal((await serverMemo(srv, b.vaultKey.key, M1)).note, '마지막 입력');
+  assert.equal(b.memoStore.get(M1).note, '마지막 입력');
+  assert.equal(serverBox(srv, M2), null);
+  assert.equal(b.memoStore.get(M2).note, '');
+  assert.equal(b.sync.held(), null);
+});
+
 // 점수 기록 (homeTrend.scoreLog)
 test('점수 기록: 형식이 잘못된 저장값은 화면에 넣지 않는다', () => {
   const a = source.indexOf('const scoreLog = {');

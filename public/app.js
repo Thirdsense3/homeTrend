@@ -3391,26 +3391,24 @@ function makeVault({ id, bases, store, same, normalize, isEmpty, onValue, remova
       this.setBase({ p, box: next });
       return true;
     },
-    // 항목 지우기 (removable). 평문은 바로 지우고, 서버 상자는 기준 상자와 같을 때만 지운다. 다른 기기가 그사이 고쳤으면 확인을 받는다
-    // 잠겨 있으면 서버 상자는 그대로 둔다: 비밀번호를 넣으면 서버 값이 돌아온다
+    // 항목 지우기 (removable). 평문은 바로 지우고, 지웠다는 표시(기준 { p: null, box: 지우기 전 상자 })를 남긴다.
+    // 표시는 서버 상자를 지울 때까지 남아서, 그 전에 화면을 닫았거나 잠겨 있었어도 다음에 열거나 비밀번호를 넣을 때 이어서 지운다(bury·absorb)
     remove() {
-      const code = sync.conf()?.code;
-      const { p = null, box: at = null } = this.base() || {};
+      const at = this.base()?.box || null;
       store.put(normalize(null));
-      this.setBase(at ? { p: null, box: at } : null);
-      return vaultKey.run(async () => {
-        await vaultKey.load();
-        if (!code || sync.conf()?.code !== code || !vaultKey.key || vaults.locked()) return;
-        const cur = this.box();
-        if (!cur) return this.setBase(null);
-        if (boxId(cur) !== boxId(at) && !this.own.has(boxId(cur))) {
-          sync.hold('conflict', [{ id, v: null }], sync.conf());
-          return vaultKey.emit();
-        }
-        if (p && same(store.get(), p)) { store.put(normalize(null)); onValue(); } // 기다리는 동안 지우기 전 상자를 다시 열었다
-        sealed.set(id, null);
-        this.setBase(null);
-      });
+      this.setBase(at || this.box() ? { p: null, box: at } : null);
+      return vaultKey.run(() => this.bury());
+    },
+    // 지웠다는 표시가 남아 있고 그 뒤 새로 쓰지 않았다
+    dead() { const b = this.base(); return removable && !!b && b.p === null && isEmpty(store.get()); },
+    // 기준 상자와 같을 때만 지운다. 다른 기기가 그사이 고쳤으면 그 값을 보여 주고 확인을 받는다
+    async bury() {
+      await vaultKey.load();
+      if (!this.dead() || !sync.conf() || !vaultKey.key || vaults.locked()) return;
+      const cur = this.box();
+      if (cur && boxId(cur) !== boxId(this.base().box) && !this.own.has(boxId(cur))) { this.absorb(); return; }
+      if (cur) sealed.set(id, null);
+      this.setBase(null);
     },
     // 서버에서 받은 상자를 연다
     absorb() {
@@ -3436,6 +3434,10 @@ function makeVault({ id, bases, store, same, normalize, isEmpty, onValue, remova
         if (!current()) return;
         const mine = store.get();
         const base = this.base();
+        if (this.dead()) {
+          if (boxId(base.box) === boxId(box)) return this.bury();
+          sync.hold('conflict', [{ id, v: null }], sync.conf());
+        }
         if (!same(got, mine)) {
           // 이 기기에서 따로 입력한 값(마지막으로 맞춘 값과 다름): 다른 기기 값을 보여 주고, 이 기기 값으로 바꿀지 묻는다.
           // 이미 보류 중인 이 기기 값이 있으면 그것을 그대로 둔다. 아직 암호화를 기다리는 입력은 그 seal이 충돌로 보류한다
@@ -3587,11 +3589,12 @@ const vaults = {
           made.push([v, p, box]);
         }
         const commitHeld = await this.resealHeld(next, () => (old ? [old.key] : []));
-        const moved = (v) => { const cur = v.box(); return !!cur && boxId(cur) !== boxId(at.get(v)) && !v.own.has(boxId(cur)); };
+        const moved = (v) => { const cur = v.box(); return cur ? boxId(cur) !== boxId(at.get(v)) && !v.own.has(boxId(cur)) : !!at.get(v); }; // 다른 기기가 지운 것도 바뀐 것이다
         if (sync.conf()?.code !== code || this.all.some(moved)) throw new Error('그사이 다른 기기의 변경을 받아 비밀번호를 바꾸지 않았어요. 다시 해 주세요');
         const saved = vaultKey.remember(next); // 키는 바로 바뀌고 IndexedDB 저장만 기다린다
         for (const v of gone) { sealed.set(v.id, null); v.setBase(null); } // 먼저 지워 자리를 만든다
-        for (const [v, p, box] of made) v.keep(box, p, v.box());
+        // 그동안 이 기기에서 고친 값은 뒤에 기다리는 seal이 새 키로 다시 보낸다. 지운 메모는 되살리지 않는다
+        for (const [v, p, box] of made) { if (v.dead()) { sealed.set(v.id, null); v.setBase(null); } else v.keep(box, p, v.box()); }
         commitHeld();
         await saved;
       } catch (e) { error = e; }
@@ -3622,7 +3625,11 @@ const vaults = {
           let p;
           try { p = await window.Vault.open(k, v.id, box); } catch (_) { continue; }
           const again = await v.encrypt(p);
-          if (boxId(v.box()) === boxId(box)) { v.own.add(boxId(again)); sealed.set(v.id, again); }
+          if (boxId(v.box()) === boxId(box)) {
+            if (v.dead() && boxId(v.base().box) === boxId(box)) v.setBase({ p: null, box: again }); // 내용이 그대로면 지웠다는 표시도 이어 간다
+            v.own.add(boxId(again));
+            sealed.set(v.id, again);
+          }
           break;
         }
       }
@@ -3633,13 +3640,14 @@ const vaults = {
   async forget() {
     vaultKey.key = null;
     try { await keyStore.del('vault'); } catch (_) { /* IndexedDB 없음 */ }
-    this.all.forEach((v) => v.setBase(null));
+    this.all.forEach((v) => { if (!v.dead()) v.setBase(null); });
     vaultKey.emit();
   },
-  // 암호화하기 전에 화면을 닫아 보내지 못한 메모를 다시 보낸다 (사이트를 열 때 한 번)
+  // 암호화하기 전에 화면을 닫아 보내지 못한 메모와 끝내지 못한 지우기를 이어서 한다 (사이트를 열 때 한 번)
   async resume() {
     await vaultKey.load();
     if (!sync.conf() || !vaultKey.key || this.locked()) return;
+    for (const v of memoVaults.all()) if (v.dead()) vaultKey.run(() => v.bury());
     for (const { id, memo } of memoStore.list()) {
       const v = memoVaults.of(id), b = v.base();
       if (!(b?.p && window.Memo.same(b.p, memo))) v.seal();
@@ -4604,7 +4612,7 @@ app.addEventListener('click', (e) => {
     box.lastElementChild.querySelector('.memo-label').focus();
   } else if (e.target.closest('[data-memo-clear]')) {
     const on = sync.conf() && vaultKey.key && !vaults.locked();
-    if (!confirm(on ? '이 단지의 임장 메모를 지울까요? 다른 기기에서도 지워지고 되돌릴 수 없어요.' : sync.conf() && memoVaults.of(el.dataset.memo).box() ? '이 기기의 임장 메모를 지울까요? 서버의 암호문은 남아 있어 비밀번호를 넣으면 다시 받아요.' : '이 단지의 임장 메모를 지울까요? 되돌릴 수 없어요.')) return;
+    if (!confirm(on ? '이 단지의 임장 메모를 지울까요? 다른 기기에서도 지워지고 되돌릴 수 없어요.' : sync.conf() && memoVaults.of(el.dataset.memo).box() ? '이 단지의 임장 메모를 지울까요? 지금은 이 기기에서만 지우고, 비밀번호를 넣으면 다른 기기에서도 지워요. 그사이 다른 기기에서 고쳤으면 먼저 물어봐요.' : '이 단지의 임장 메모를 지울까요? 되돌릴 수 없어요.')) return;
     memoStore.remove(el.dataset.memo);
     el.querySelector('.memo-body').innerHTML = memoBody(el.dataset.memo);
     memoChanged();
