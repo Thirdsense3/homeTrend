@@ -1139,14 +1139,15 @@ async function route() {
       : view === 'privacy' ? null
       : view === 'me' ? 'me'
       : view === 'find' ? 'find'
+      : view === 'score' ? 'score'
       : view === 'policy' ? 'policy'
       : view === 'g' && parts[1] ? parts[1] : '서울';
     document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
     // 화면 종류만 기록 (기간·테마·매매/전세 보기를 바꿔 다시 그려도 같은 화면으로 센다. 집계는 기기 수 기준)
     const j = isJ() && view !== 'privacy' ? { j: 1 } : undefined;
     // 정책 타임라인은 측정 행동 종류(infra/functions/metrics)에 아직 없어 보내지 않는다.
-    // 내 조건(재무 프로필)과 단지 찾기는 쓰는지 여부도 보내지 않는다 (로드맵 22번)
-    if (!state.keepView && !state.dealSwitch && view !== 'policy' && view !== 'me' && view !== 'find') metrics.track(view === 'r' ? 'view_region' : view === 'a' ? 'view_apt' : view === 'watch' ? 'view_watch' : view === 'privacy' ? 'view_privacy' : 'view_overview', view === 'watch' ? { n: watch.list().length, ...j } : j);
+    // 내 조건(재무 프로필)과 단지 찾기·내 점수는 쓰는지 여부도 보내지 않는다 (로드맵 22번)
+    if (!state.keepView && !state.dealSwitch && view !== 'policy' && view !== 'me' && view !== 'find' && view !== 'score') metrics.track(view === 'r' ? 'view_region' : view === 'a' ? 'view_apt' : view === 'watch' ? 'view_watch' : view === 'privacy' ? 'view_privacy' : 'view_overview', view === 'watch' ? { n: watch.list().length, ...j } : j);
     state.dealSwitch = false;
     if (view === 'r') await viewRegion(parts[1], id);
     else if (view === 'a') await viewApt(parts[1], parts.slice(2).join('/'), id);
@@ -1155,6 +1156,7 @@ async function route() {
     else if (view === 'policy') await viewPolicy(parts[1], id);
     else if (view === 'me') await viewProfile(parts.slice(1));
     else if (view === 'find') await viewFind(id);
+    else if (view === 'score') await viewScore(id);
     else await viewOverview(tab, id);
   } catch (e) {
     if (!isStale(id)) app.innerHTML = `<div class="card err">불러오지 못했습니다: ${esc(e.message)}</div>`;
@@ -2209,7 +2211,7 @@ function supplyCard(code, region) {
   const yms = [];
   for (let y = +sp.from.slice(0, 4), m = +sp.from.slice(5); `${y}-${String(m).padStart(2, '0')}` <= last; m === 12 ? (y++, m = 1) : m++) yms.push(`${y}-${String(m).padStart(2, '0')}`);
   const asOf = `${sp.asOf.slice(0, 4)}년 ${+sp.asOf.slice(5, 7)}월 말`;
-  const note = `한국부동산원과 부동산R114가 주택건설실적·입주자모집공고·정비사업 추진실적으로 추정한 30세대 이상 공동주택의 입주 예정 물량이에요 (${asOf} 기준, 반기마다 갱신). 기준일 뒤의 공사 중단·일정 변경·후분양은 반영되지 않아 실제와 다를 수 있어요. 이번 달 이전에 예정됐던 단지는 이미 입주했거나 미뤄졌을 수 있어 뺐어요. 지역의 기존 세대수 자료가 없어 재고 대비 비율은 보여 주지 않아요. 같은 단지라도 분양·임대가 나뉘면 공급 항목이 따로 적혀 있어요. 주소와 이름으로는 같은 단지인지 가릴 수 없어 단지 수 대신 항목 수를 보여 줘요.`;
+  const note = `한국부동산원과 부동산R114가 주택건설실적·입주자모집공고·정비사업 추진실적으로 추정한 30세대 이상 공동주택의 입주 예정 물량이에요 (${asOf} 기준, 반기마다 갱신). 기준일 뒤의 공사 중단·일정 변경·후분양은 반영되지 않아 실제와 다를 수 있어요. 이번 달 이전에 예정됐던 단지는 이미 입주했거나 미뤄졌을 수 있어 뺐어요. 기존 아파트 세대수와 견준 비율은 '내 점수' 화면의 공급 부담에서 볼 수 있어요. 같은 단지라도 분양·임대가 나뉘면 공급 항목이 따로 적혀 있어요. 주소와 이름으로는 같은 단지인지 가릴 수 없어 단지 수 대신 항목 수를 보여 줘요.`;
   const render = () => {
     const rows = list.filter((x) => !off.has(x.type));
     const units = rows.reduce((a, x) => a + x.units, 0);
@@ -2635,7 +2637,7 @@ async function viewApt(code, key, id) {
 }
 
 // ---------- 개인정보처리방침 ----------
-const PRIVACY_UPDATED = '2026-12-28';
+const PRIVACY_UPDATED = '2026-12-29';
 function viewPrivacy() {
   const on = metrics.available();
   app.innerHTML = `<article class="card prose">
@@ -2650,6 +2652,7 @@ function viewPrivacy() {
       <li>테마, 화면 설정(매매/전세 보기, 첫 방문 안내를 닫았는지 포함), 관심단지별 마지막 확인 시점 — 서버로 보내지 않아요.</li>
       <li>'내 조건' 화면에 넣은 재무 정보(현금·보증금·소득·순자산·기존 대출·주택 수·가구 정보·희망 대출 조건) — 평문은 서버로 보내지 않고 측정에도 넣지 않아요. 그 화면을 썼는지도 측정하지 않아요. '다른 기기와 맞추기'를 켰을 때만 암호화한 값을 보내요(아래). '모두 지우기'나 브라우저 사이트 데이터 삭제로 지워요.</li>
       <li>'단지 찾기' 화면에 넣은 예산·면적대·지역 — 이 브라우저에서만 계산하고 서버로 보내지 않아요. 이 화면을 썼는지도 측정하지 않아요. '내 조건'의 '모두 지우기'로 함께 지워요.</li>
+      <li>'내 점수' 화면의 가중치와 점수 기록(날짜·가중치·지역과 단지의 점수) — 이 브라우저에서만 계산해요. 가중치는 '다른 기기와 맞추기'를 켰을 때만 암호화해 보내고(아래), 기록은 보내지 않아요. 이 화면을 썼는지도 측정하지 않아요. 기록은 그 화면에서 하나씩 지울 수 있어요.</li>
       <li>'다른 기기와 맞추기'의 암호화 키 — 비밀번호로 만든 키를 꺼낼 수 없는 형태로 이 브라우저(IndexedDB)에 둬요. 비밀번호 자체는 저장하지 않아요. '이 기기에서 잊기'로 지워요.</li>
       <li>무작위 기기 ID와 첫 방문 시각 — 측정에 써요(아래).</li>
     </ul>
@@ -2658,7 +2661,7 @@ function viewPrivacy() {
     <p>관심단지 화면에서 동기화 코드를 만들거나 다른 기기의 코드로 연결한 경우에만 저장해요.</p>
     <ul>
       <li><b>관심 목록</b>: 관심단지(단지 이름·지번·지역, 관심 평형, 단지 화면 조회 기간)와 좋아요한 지역, 항목별 변경 순번, 지운 항목의 삭제 표시(90일 보관 뒤 삭제), 만든·고친 시각.</li>
-      <li><b>암호화한 내 조건</b>: '내 조건' 화면에서 비밀번호를 정한 경우에만, 이 브라우저에서 비밀번호로 암호화(PBKDF2-SHA256 60만 회 + AES-GCM 256)한 값과 키를 만드는 데 쓴 무작위 값(salt)·반복 횟수를 저장해요. 비밀번호와 암호화하기 전 값은 보내지 않아서 서버·운영자·코드를 아는 사람은 내용을 볼 수 없어요. 비밀번호를 잊으면 서버의 값은 누구도 열 수 없어요.</li>
+      <li><b>암호화한 내 조건과 점수 가중치</b>: '내 조건' 화면에서 비밀번호를 정한 경우에만, 이 브라우저에서 비밀번호로 암호화(PBKDF2-SHA256 60만 회 + AES-GCM 256)한 값과 키를 만드는 데 쓴 무작위 값(salt)·반복 횟수를 저장해요. 비밀번호와 암호화하기 전 값은 보내지 않아서 서버·운영자·코드를 아는 사람은 내용을 볼 수 없어요. 비밀번호를 잊으면 서버의 값은 누구도 열 수 없어요.</li>
       <li><b>동기화 코드</b>: 무작위로 만든 128비트 값이에요. 서버에는 코드 원문이 아니라 해시(SHA-256)만 저장하고, 코드는 주소가 아닌 요청 본문으로만 받아요. 측정용 기기 ID와 연결하지 않아요.</li>
       <li>코드나 링크를 아는 사람은 누구나 목록을 보고 고칠 수 있어요. 공유에 주의하고, 알려졌다면 재발급하세요. 재발급하면 이전 코드는 바로 무효가 돼요.</li>
       <li><b>보관과 삭제</b>: 1년간 어느 기기에서도 열지 않으면 코드와 목록을 자동으로 지워요. 관심단지 화면의 '코드 관리 → 서버에서 삭제'로 바로 지울 수도 있어요.</li>
@@ -2946,7 +2949,7 @@ const HELD_TEXT = {
   conflict: '다른 기기에서 먼저 바뀐 항목이 있어 서버 값을 보여 주고 있어요. 이 기기에서 한 변경을 다시 적용할까요?',
   stale: '이 기기는 오래 동기화하지 않아 서버 목록을 먼저 받았어요. 그동안 이 기기에서만 한 변경을 적용할까요?',
   link: '이 기기에 있던 목록 중 동기화 목록에 없거나 다른 항목이에요. 동기화 목록에 합칠까요?',
-  vault: '이 기기에 입력해 둔 내 조건이 다른 기기에서 저장한 값과 달라요. 지금은 다른 기기 값을 보여 주고 있어요. 이 기기 값으로 바꿀까요?',
+  vault: '이 기기에 입력해 둔 내 조건이나 점수 가중치가 다른 기기에서 저장한 값과 달라요. 지금은 다른 기기 값을 보여 주고 있어요. 이 기기 값으로 바꿀까요?',
 };
 function renderHeld() {
   const el = document.getElementById('syncHeld');
@@ -2967,14 +2970,30 @@ function renderHeld() {
   </section>`;
   el.querySelector('[data-held="apply"]').addEventListener('click', () => { sync.applyHeld(); route(); });
   el.querySelector('[data-held="discard"]').addEventListener('click', () => { sync.discardHeld(); renderHeld(); });
-  compareHeldProfile(h);
+  compareHeld(h);
 }
 // 기다리는 변경에 내 조건이 있으면 두 값을 열어 나란히 보여 준다 (서버는 볼 수 없어 이 브라우저에서 연다)
+async function compareHeld(h) {
+  const box = document.getElementById('heldCompare');
+  if (!box) return;
+  const parts = [await compareHeldProfile(h), await compareHeldWeights(h)].join('');
+  if (box.isConnected) box.innerHTML = parts;
+}
+const heldTitles = (h) => [h.reason === 'vault' ? '이 기기에서 입력한 값' : '이 기기에서 한 변경', '지금 보이는 값 (다른 기기)'];
+async function compareHeldWeights(h) {
+  const x = h.changes.find((c) => c.id === WEIGHTS_ID);
+  if (!x) return '';
+  await vaultKey.load();
+  let mine = null;
+  try { mine = x.v && weightVault.fits(x.v) ? window.Score.normalizeWeights(await window.Vault.open(vaultKey.key.key, WEIGHTS_ID, x.v)) : null; } catch (_) { /* 열 수 없음 */ }
+  const [a, b] = heldTitles(h);
+  const col = (title, w) => `<div><b>${title} · 점수 가중치</b>${w ? `<ul><li>저장 ${fmtLocalTime(w.updated)}</li><li>${window.Score.ITEMS.map((i) => `${i.name} ${w[i.id]}`).join(' · ')}</li></ul>` : '<p class="muted">비밀번호를 넣어야 볼 수 있어요.</p>'}</div>`;
+  return col(a, mine) + col(b, weightStore.get());
+}
 async function compareHeldProfile(h) {
   const x = h.changes.find((c) => c.id === VAULT_ID);
-  const box = document.getElementById('heldCompare');
-  if (!x || !box) return;
-  await profileVault.load();
+  if (!x) return '';
+  await vaultKey.load();
   const V = profileVault;
   let mine = null;
   try { mine = x.v && V.fits(x.v) ? window.Profile.normalize(await window.Vault.open(V.key.key, VAULT_ID, x.v)) : null; } catch (_) { /* 열 수 없음 */ }
@@ -2988,7 +3007,8 @@ async function compareHeldProfile(h) {
       <li>심사 소득 ${s.income == null ? '–' : fmtEok(s.income)}</li>
       <li>기존 대출 ${s.debt ? fmtEok(s.debt) : '없음'} · 주택 ${p.homes ?? '–'}채</li></ul></div>`;
   };
-  box.innerHTML = `${col(h.reason === 'vault' ? '이 기기에서 입력한 값' : '이 기기에서 한 변경', mine)}${col('지금 보이는 값 (다른 기기)', now)}`;
+  const [a, b] = heldTitles(h);
+  return col(a, mine) + col(b, now);
 }
 
 async function viewWatch(id) {
@@ -3237,132 +3257,193 @@ const keyStore = {
   del(k) { return this.run('readwrite', (s) => s.delete(k)); },
 };
 
-// 내 조건 암호화 동기화 (로드맵 22번 2단계). 동기화 코드의 x:profile 항목에 암호문 상자만 둔다
-// - 키: 비밀번호 + 상자의 salt·반복 횟수 → PBKDF2 → AES-GCM. 기기마다 비밀번호를 한 번 넣으면 IndexedDB에 키를 둔다
-// - base { p, box }: 이 기기 내 조건이 마지막으로 맞춰진 상자(box)와 그 내용(p). 암호화해 보냈거나 받아서 열 때 바뀐다
+// 내 점수 가중치 (로드맵 26번). 내 조건처럼 이 브라우저에 두고, 암호화 동기화를 켜면 암호문만 보낸다
+const WEIGHTS_KEY = 'homeTrend.weights';
+const wtSame = (a, b) => JSON.stringify({ ...window.Score.normalizeWeights(a), updated: null }) === JSON.stringify({ ...window.Score.normalizeWeights(b), updated: null });
+const weightStore = {
+  get() { try { return window.Score.normalizeWeights(JSON.parse(localStorage.getItem(WEIGHTS_KEY))); } catch (_) { return window.Score.normalizeWeights(null); } },
+  saved() { try { return !!localStorage.getItem(WEIGHTS_KEY); } catch (_) { return false; } },
+  set(w) {
+    if (wtSame(w, this.get()) && this.saved()) return true;
+    try { localStorage.setItem(WEIGHTS_KEY, JSON.stringify(window.Score.normalizeWeights({ ...w, updated: new Date().toISOString() }))); } catch (_) { return false; }
+    weightVault.seal();
+    return true;
+  },
+  put(w) { try { localStorage.setItem(WEIGHTS_KEY, JSON.stringify(window.Score.normalizeWeights(w))); return true; } catch (_) { return false; } },
+};
+
+// 내 조건·가중치 암호화 동기화 (로드맵 22번 2단계, 26번). 동기화 코드의 x:profile·x:weights 항목에 암호문 상자만 둔다
+// - 키(vaultKey, 두 항목이 같이 쓴다): 비밀번호 + 상자의 salt·반복 횟수 → PBKDF2 → AES-GCM. 기기마다 비밀번호를 한 번 넣으면 IndexedDB에 키를 둔다
+// - base { p, box }: 이 기기 값이 마지막으로 맞춰진 상자(box)와 그 내용(p). 암호화해 보냈거나 받아서 열 때 바뀐다
 // - 입력할 때마다 그 값과 그때의 base.box를 함께 기록해 암호화한다(seal). 암호화가 끝났을 때 지금 상자가 그 상자이거나
 //   이 기기가 만든 상자면 보낸다. 다른 기기의 상자로 바뀌었으면 받은 상자를 두고 이 입력을 충돌로 보류한다(가장 최근 입력이 남는다).
 //   실행할 때가 아니라 입력할 때 기준을 잡아야, 암호화를 기다리는 동안 받은 상자를 기준으로 착각해 덮어쓰지 않는다
 // - 받은 값과 지금 값이 다르고 지금 값이 base.p와도 다르면 이 기기에서 따로 입력한 값이라 '이 기기 값으로 바꾸기'를 묻는다(sync.hold 'vault')
 // - locked: 서버 상자를 이 기기 키로 열 수 없음(비밀번호를 아직 넣지 않았거나 다른 기기에서 바꿈). 이때는 암호화해 보내지 않는다
 const VAULT_ID = 'x:profile';
-const VAULT_BASE = 'homeTrend.vaultBase';
+const WEIGHTS_ID = 'x:weights';
 const boxId = (b) => (b && typeof b.ct === 'string' ? b.ct : null);
-const profileVault = {
+const vaultKey = {
   key: null, // { key: CryptoKey, salt, it }
   memoryOnly: false, // IndexedDB에 둘 수 없어 이번 방문에만 기억
   loading: null,
-  chain: Promise.resolve(),
+  chain: Promise.resolve(), // 두 항목의 암호화·복호화를 차례로 한다 (비밀번호를 바꾸는 동안 옛 키로 만들지 않게)
   error: '',
-  own: new Set(), // 이번 방문에 이 기기가 만들어 쓴 상자 (암호문으로 구별)
   load() {
     return (this.loading ||= (async () => {
       try { const r = await keyStore.get('vault'); if (r?.key && r.salt && r.it) this.key = r; } catch (_) { /* IndexedDB 없음 */ }
     })());
   },
-  box() { return sealed.get(VAULT_ID); },
-  fits(box) { return !!this.key && !!box && box.salt === this.key.salt && box.it === this.key.it; },
-  locked() { const b = this.box(); return !!b && !this.fits(b); },
-  base() {
-    try { const b = JSON.parse(localStorage.getItem(VAULT_BASE)); return b && typeof b === 'object' && 'p' in b ? b : null; } catch (_) { return null; }
-  },
-  setBase(b) { try { if (b) localStorage.setItem(VAULT_BASE, JSON.stringify(b)); else localStorage.removeItem(VAULT_BASE); } catch (_) { /* 저장 불가 */ } },
-  emit() { document.dispatchEvent(new Event('ht:vault')); },
   async remember(k) {
     this.key = k;
     this.memoryOnly = false;
     try { await keyStore.put('vault', k); } catch (_) { this.memoryOnly = true; }
   },
-  // 지금 내 조건을 암호화해 보낸다. 값과 기준 상자는 부른 때(입력한 때) 잡는다. expect: 기준 상자를 따로 정할 때(모두 지우기)
-  seal(expect) {
-    const code = sync.conf()?.code;
-    const p = profileStore.get();
-    const at = expect !== undefined ? expect : this.base()?.box || null;
-    this.chain = this.chain.then(async () => {
-      await this.load();
-      if (!code || sync.conf()?.code !== code || !this.key || this.locked()) return; // 연결 전 입력은 연결할 때(onConnected) 보낸다
-      const base = this.base();
-      if (this.box() && base?.p && pfSame(p, base.p)) return; // 맞춰진 값과 같다 (새 IV로 다시 만들면 괜히 바뀐 것처럼 보인다)
-      this.store(await window.Vault.seal(this.key.key, this.key, VAULT_ID, p), p, at);
-    }).catch((e) => { this.error = e.message; this.emit(); });
+  emit() { document.dispatchEvent(new Event('ht:vault')); },
+  run(fn) {
+    this.chain = this.chain.then(fn).catch((e) => { this.error = e.message; this.emit(); });
     return this.chain;
   },
-  // 지금 상자가 기준 상자이거나, 이 기기가 만든 상자이거나, 서버에 상자가 없으면 쓴다.
-  // 아니면 그사이 다른 기기의 상자를 받은 것: 받은 상자를 그대로 두고 이 값은 충돌로 보류한다(같은 항목의 이전 보류를 바꾼다)
-  store(next, p, at) {
-    const cur = this.box();
-    if (cur && boxId(cur) !== boxId(at) && !this.own.has(boxId(cur))) {
-      sync.hold('conflict', [{ id: VAULT_ID, v: next }], sync.conf());
-      this.emit();
-      return false;
-    }
-    this.own.add(boxId(next));
-    sealed.set(VAULT_ID, next);
-    this.setBase({ p, box: next });
-    return true;
-  },
-  // 서버에서 받은 상자를 연다
-  absorb() {
-    this.chain = this.chain.then(async () => {
-      await this.load();
-      const box = this.box();
-      if (!box) return;
-      if (!this.fits(box)) return this.emit(); // 비밀번호가 필요하다
-      let got;
-      try { got = window.Profile.normalize(await window.Vault.open(this.key.key, VAULT_ID, box)); } catch (_) { this.key = null; return this.emit(); }
-      const mine = profileStore.get();
-      const base = this.base();
-      if (!pfSame(got, mine)) {
-        // 이 기기에서 따로 입력한 값(마지막으로 맞춘 값과 다름): 다른 기기 값을 보여 주고, 이 기기 값으로 바꿀지 묻는다.
-        // 이미 보류 중인 이 기기 값이 있으면 그것을 그대로 둔다. 아직 암호화를 기다리는 입력은 그 seal이 충돌로 보류한다
-        const pending = sync.held()?.changes.some((c) => c.id === VAULT_ID);
-        if (!pending && !window.Profile.isEmpty(mine) && !(base?.p && pfSame(mine, base.p))) {
-          const v = await window.Vault.seal(this.key.key, this.key, VAULT_ID, mine);
-          if (!pfSame(profileStore.get(), mine)) { this.absorb(); return; } // 암호화하는 동안 또 입력했다: 다시 판정
-          sync.hold('vault', [{ id: VAULT_ID, v }], sync.conf());
-        }
-        profileStore.put(got);
-        if (/^#\/(me|find)(\/|$)/.test(location.hash)) route(); // 내 조건으로 계산하는 화면
+};
+// id: 동기화 항목, baseKey: 기준을 두는 localStorage 키, store: { get, put }, same·normalize: 값 비교와 정리,
+// isEmpty: 이 기기에서 입력한 적이 없는 값, views: 받은 값을 바로 반영할 화면
+function makeVault({ id, baseKey, store, same, normalize, isEmpty, views }) {
+  return {
+    id, store, isEmpty,
+    own: new Set(), // 이번 방문에 이 기기가 만들어 쓴 상자 (암호문으로 구별)
+    get key() { return vaultKey.key; },
+    set key(k) { vaultKey.key = k; },
+    get chain() { return vaultKey.chain; },
+    box() { return sealed.get(id); },
+    fits(box) { return !!vaultKey.key && !!box && box.salt === vaultKey.key.salt && box.it === vaultKey.key.it; },
+    locked() { const b = this.box(); return !!b && !this.fits(b); },
+    base() {
+      try { const b = JSON.parse(localStorage.getItem(baseKey)); return b && typeof b === 'object' && 'p' in b ? b : null; } catch (_) { return null; }
+    },
+    setBase(b) { try { if (b) localStorage.setItem(baseKey, JSON.stringify(b)); else localStorage.removeItem(baseKey); } catch (_) { /* 저장 불가 */ } },
+    encrypt(p) { return window.Vault.seal(vaultKey.key.key, vaultKey.key, id, p); },
+    // 지금 값을 암호화해 보낸다. 값과 기준 상자는 부른 때(입력한 때) 잡는다. expect: 기준 상자를 따로 정할 때(모두 지우기)
+    seal(expect) {
+      const code = sync.conf()?.code;
+      const p = store.get();
+      const at = expect !== undefined ? expect : this.base()?.box || null;
+      return vaultKey.run(async () => {
+        await vaultKey.load();
+        if (!code || sync.conf()?.code !== code || !vaultKey.key || this.locked()) return; // 연결 전 입력은 연결할 때(onConnected) 보낸다
+        const base = this.base();
+        if (this.box() && base?.p && same(p, base.p)) return; // 맞춰진 값과 같다 (새 IV로 다시 만들면 괜히 바뀐 것처럼 보인다)
+        this.keep(await this.encrypt(p), p, at);
+      });
+    },
+    // 지금 상자가 기준 상자이거나, 이 기기가 만든 상자이거나, 서버에 상자가 없으면 쓴다.
+    // 아니면 그사이 다른 기기의 상자를 받은 것: 받은 상자를 그대로 두고 이 값은 충돌로 보류한다(같은 항목의 이전 보류를 바꾼다)
+    keep(next, p, at) {
+      const cur = this.box();
+      if (cur && boxId(cur) !== boxId(at) && !this.own.has(boxId(cur))) {
+        sync.hold('conflict', [{ id, v: next }], sync.conf());
+        vaultKey.emit();
+        return false;
       }
-      this.setBase({ p: got, box });
-      this.emit();
-    }).catch((e) => { this.error = e.message; this.emit(); });
-    return this.chain;
-  },
-  // 처음 정하기·바꾸기: 새 salt로 키를 만들고 지금 내 조건으로 서버 상자를 바꾼다(다른 기기는 새 비밀번호를 넣어야 한다)
+      this.own.add(boxId(next));
+      sealed.set(id, next);
+      this.setBase({ p, box: next });
+      return true;
+    },
+    // 서버에서 받은 상자를 연다
+    absorb() {
+      return vaultKey.run(async () => {
+        await vaultKey.load();
+        const box = this.box();
+        if (!box) return;
+        if (!this.fits(box)) return vaultKey.emit(); // 비밀번호가 필요하다
+        let got;
+        try { got = normalize(await window.Vault.open(vaultKey.key.key, id, box)); } catch (_) { vaultKey.key = null; return vaultKey.emit(); }
+        const mine = store.get();
+        const base = this.base();
+        if (!same(got, mine)) {
+          // 이 기기에서 따로 입력한 값(마지막으로 맞춘 값과 다름): 다른 기기 값을 보여 주고, 이 기기 값으로 바꿀지 묻는다.
+          // 이미 보류 중인 이 기기 값이 있으면 그것을 그대로 둔다. 아직 암호화를 기다리는 입력은 그 seal이 충돌로 보류한다
+          const pending = sync.held()?.changes.some((c) => c.id === id);
+          if (!pending && !isEmpty(mine) && !(base?.p && same(mine, base.p))) {
+            const v = await this.encrypt(mine);
+            if (!same(store.get(), mine)) { this.absorb(); return; } // 암호화하는 동안 또 입력했다: 다시 판정
+            sync.hold('vault', [{ id, v }], sync.conf());
+          }
+          store.put(got);
+          if (views.test(location.hash)) route(); // 이 값으로 계산하는 화면
+        }
+        this.setBase({ p: got, box });
+        vaultKey.emit();
+      });
+    },
+  };
+}
+const profileVault = makeVault({ id: VAULT_ID, baseKey: 'homeTrend.vaultBase', store: profileStore, same: pfSame, normalize: (v) => window.Profile.normalize(v), isEmpty: (p) => window.Profile.isEmpty(p), views: /^#\/(me|find|score)(\/|$)/ });
+const weightVault = makeVault({ id: WEIGHTS_ID, baseKey: 'homeTrend.weightsBase', store: weightStore, same: wtSame, normalize: (v) => window.Score.normalizeWeights(v), isEmpty: (w) => wtSame(w, null), views: /^#\/score(\/|$)/ });
+const vaults = {
+  all: [profileVault, weightVault],
+  locked() { return this.all.some((v) => v.locked()); },
+  // 처음 정하기·바꾸기: 새 salt로 키를 만들고 지금 이 기기 값으로 서버 상자를 바꾼다(다른 기기는 새 비밀번호를 넣어야 한다)
   // 기준은 누른 때 보이던 상자다('비밀번호를 잊었어요'는 그 상자를 덮어쓴다). 키를 만드는 동안 다른 기기의 상자를 받았으면 충돌로 보류한다
+  // 가중치는 고친 적도 서버 상자도 없으면 보내지 않는다
   async setPassword(pw) {
-    const at = this.box();
+    const at = new Map(this.all.map((v) => [v, v.box()]));
     const salt = window.Vault.newSalt();
     const it = window.Vault.ITER;
     const key = await window.Vault.deriveKey(pw, salt, it);
-    this.chain = this.chain.then(async () => {
-      await this.remember({ key, salt, it });
-      const p = profileStore.get();
-      this.store(await window.Vault.seal(key, this.key, VAULT_ID, p), p, at);
-      this.emit();
+    return vaultKey.run(async () => {
+      await vaultKey.remember({ key, salt, it });
+      for (const v of this.all) {
+        if (v === weightVault && !v.box() && !weightStore.saved()) continue;
+        const p = v.store.get();
+        v.keep(await v.encrypt(p), p, at.get(v));
+      }
+      vaultKey.emit();
     });
-    return this.chain;
   },
-  // 다른 기기에서 정한 비밀번호 넣기: 서버 상자가 열리면 키를 기억하고 값을 받는다
+  // 다른 기기에서 정한 비밀번호 넣기: 잠긴 상자 하나가 열리면 그 키를 기억하고 값을 받는다
+  // 다른 상자가 그 키와 맞지 않으면(비밀번호를 바꾼 기기가 한쪽만 다시 암호화함) 옛 키나 같은 비밀번호로 열어 새 키로 다시 만든다
   async unlock(pw) {
-    const box = this.box();
-    if (!box) throw new Error('받은 암호문이 없어요');
-    const key = await window.Vault.deriveKey(pw, box.salt, box.it);
-    try { await window.Vault.open(key, VAULT_ID, box); } catch (_) { throw new Error('비밀번호가 맞지 않아요'); }
-    await this.remember({ key, salt: box.salt, it: box.it });
-    await this.absorb();
+    const old = vaultKey.key;
+    let next = null;
+    for (const v of this.all.filter((x) => x.locked())) {
+      const box = v.box();
+      const key = await window.Vault.deriveKey(pw, box.salt, box.it);
+      try { await window.Vault.open(key, v.id, box); } catch (_) { continue; }
+      next = { key, salt: box.salt, it: box.it };
+      break;
+    }
+    if (!next) throw new Error(this.locked() ? '비밀번호가 맞지 않아요' : '받은 암호문이 없어요');
+    await vaultKey.remember(next);
+    for (const v of this.all) {
+      const box = v.box();
+      if (box && !v.fits(box)) {
+        const keys = [old?.key, await window.Vault.deriveKey(pw, box.salt, box.it)].filter(Boolean);
+        for (const k of keys) {
+          let p;
+          try { p = await window.Vault.open(k, v.id, box); } catch (_) { continue; }
+          const again = await v.encrypt(p);
+          if (boxId(v.box()) === boxId(box)) { v.own.add(boxId(again)); sealed.set(v.id, again); }
+          break;
+        }
+      }
+      await v.absorb();
+      if (!v.box() && !v.isEmpty(v.store.get())) await v.seal(null); // 이 기기에만 있던 값
+    }
   },
   async forget() {
-    this.key = null;
+    vaultKey.key = null;
     try { await keyStore.del('vault'); } catch (_) { /* IndexedDB 없음 */ }
-    this.setBase(null);
-    this.emit();
+    this.all.forEach((v) => v.setBase(null));
+    vaultKey.emit();
   },
 };
-sync.onSealed = (ids) => { if (ids.includes(VAULT_ID)) profileVault.absorb(); };
-// 코드를 만들었거나, 연결한 코드에 아직 내 조건이 없을 때만 올린다(있으면 absorb가 받아서 맞춘다)
-sync.onConnected = () => { if (!profileVault.box()) profileVault.seal(null); };
+sync.onSealed = (ids) => { for (const v of vaults.all) if (ids.includes(v.id)) v.absorb(); };
+// 코드를 만들었거나, 연결한 코드에 아직 값이 없을 때만 올린다(있으면 absorb가 받아서 맞춘다)
+sync.onConnected = () => {
+  if (!profileVault.box()) profileVault.seal(null);
+  if (!weightVault.box() && weightStore.saved()) weightVault.seal(null);
+};
 const pfMoney = (name, label, v, hint = '') => `<label class="pf-field"><span>${label}${hint ? ` ${tip(hint)}` : ''}</span>
   <span class="pf-input"><input type="text" inputmode="numeric" name="${name}" value="${esc(v ?? '')}" placeholder="0" autocomplete="off"><em>만원</em></span>
   <small class="muted" data-eok="${name}">${window.Profile.normalize({ cash: v }).cash ? fmtEok(window.Profile.normalize({ cash: v }).cash) : ''}</small></label>`;
@@ -3495,7 +3576,7 @@ async function viewProfile([preCode, prePrice, preArea, preJeonse, preN, preDate
 function renderVault(msg = '') {
   const el = document.getElementById('pfVault');
   if (!el) return;
-  const V = profileVault;
+  const V = vaultKey;
   const pwForm = (id, label, confirm) => `<form class="row sync-row pf-pw" id="${id}">
       <input type="password" name="pw" placeholder="비밀번호 (${window.Vault.MIN_PASSWORD}자 이상)" autocomplete="${confirm ? 'new-password' : 'current-password'}" aria-label="비밀번호" required minlength="${window.Vault.MIN_PASSWORD}">
       ${confirm ? '<input type="password" name="pw2" placeholder="비밀번호 확인" autocomplete="new-password" aria-label="비밀번호 확인" required>' : ''}
@@ -3507,19 +3588,19 @@ function renderVault(msg = '') {
   } else if (!V.loading) {
     V.load().then(() => renderVault(msg));
     body = '<p class="muted" style="margin:0">확인하는 중…</p>';
-  } else if (V.locked()) {
-    body = `<p style="margin:0">${V.key ? '다른 기기에서 비밀번호를 바꿨어요. 새 비밀번호를 넣어 주세요.' : '다른 기기에서 암호화해 둔 내 조건이 있어요. 그 기기에서 정한 비밀번호를 넣으면 이 기기로 받아요.'}</p>
+  } else if (vaults.locked()) {
+    body = `<p style="margin:0">${V.key ? '다른 기기에서 비밀번호를 바꿨어요. 새 비밀번호를 넣어 주세요.' : '다른 기기에서 암호화해 둔 내 조건·가중치가 있어요. 그 기기에서 정한 비밀번호를 넣으면 이 기기로 받아요.'}</p>
       ${pwForm('pfUnlock', '불러오기')}
       <details class="pf-reset"><summary>비밀번호를 잊었어요</summary>
-        <p class="muted">새 비밀번호를 정하면 <b>이 기기의 내 조건</b>으로 서버 값을 바꿔요. 다른 기기는 새 비밀번호를 넣어야 하고, 서버에 있던 값은 사라져요.</p>
+        <p class="muted">새 비밀번호를 정하면 <b>이 기기의 내 조건과 점수 가중치</b>로 서버 값을 바꿔요. 다른 기기는 새 비밀번호를 넣어야 하고, 서버에 있던 값은 사라져요.</p>
         ${pwForm('pfReset', '새 비밀번호로 덮어쓰기', true)}</details>`;
   } else if (V.key) {
-    body = `<p style="margin:0">켜져 있어요. 내 조건을 고치면 이 브라우저에서 암호화해 다른 기기와 맞춰요.${V.memoryOnly ? ' 이 브라우저는 키를 저장할 수 없어 이번 방문에만 기억해요.' : ''}</p>
+    body = `<p style="margin:0">켜져 있어요. 내 조건이나 점수 가중치를 고치면 이 브라우저에서 암호화해 다른 기기와 맞춰요.${V.memoryOnly ? ' 이 브라우저는 키를 저장할 수 없어 이번 방문에만 기억해요.' : ''}</p>
       <div class="row sync-row"><button type="button" class="btn" data-vault="change">비밀번호 바꾸기</button><button type="button" class="btn" data-vault="forget">이 기기에서 잊기</button></div>
       <p class="muted" style="font-size:12px;margin:0">이 기기에서 잊으면 다시 비밀번호를 넣을 때까지 이 기기의 변경은 보내지 않아요. 입력한 값은 이 브라우저에 남아요.</p>
       <div id="pfChange" hidden>${pwForm('pfReset', '바꾸기', true)}<p class="muted" style="font-size:12px">바꾸면 다른 기기에서도 새 비밀번호를 한 번 넣어야 해요.</p></div>`;
   } else {
-    body = `<p style="margin:0">비밀번호를 정하면 내 조건을 이 브라우저에서 암호화해 동기화 코드에 함께 둬요. 서버와 동기화 코드를 아는 사람은 암호문만 볼 수 있어요.</p>
+    body = `<p style="margin:0">비밀번호를 정하면 내 조건과 점수 가중치를 이 브라우저에서 암호화해 동기화 코드에 함께 둬요. 서버와 동기화 코드를 아는 사람은 암호문만 볼 수 있어요.</p>
       ${pwForm('pfReset', '켜기', true)}${LOSS}`;
   }
   el.innerHTML = `<h2>다른 기기와 맞추기</h2>${body}<p class="muted sync-msg" role="status" id="pfVaultMsg">${esc(msg || V.error)}</p>`;
@@ -3533,23 +3614,23 @@ function renderVault(msg = '') {
   };
   el.querySelector('#pfUnlock')?.addEventListener('submit', (e) => {
     e.preventDefault();
-    busy(e.target, async () => { await V.unlock(e.target.pw.value); renderVault('불러왔어요.'); });
+    busy(e.target, async () => { await vaults.unlock(e.target.pw.value); renderVault('불러왔어요.'); });
   });
   el.querySelector('#pfReset')?.addEventListener('submit', (e) => {
     e.preventDefault();
     const { pw, pw2 } = e.target;
     if (pw.value.length < window.Vault.MIN_PASSWORD) return say(`비밀번호는 ${window.Vault.MIN_PASSWORD}자 이상이어야 해요.`);
     if (pw.value !== pw2.value) return say('두 비밀번호가 달라요.');
-    if (V.locked() && !confirm('서버에 있는 내 조건을 이 기기 값으로 바꿀까요? 서버에 있던 값은 되돌릴 수 없어요.')) return;
-    busy(e.target, async () => { await V.setPassword(pw.value); renderVault('암호화해서 보냈어요. 다른 기기에서는 이 비밀번호를 한 번 넣으면 돼요.'); });
+    if (vaults.locked() && !confirm('서버에 있는 내 조건·가중치를 이 기기 값으로 바꿀까요? 서버에 있던 값은 되돌릴 수 없어요.')) return;
+    busy(e.target, async () => { await vaults.setPassword(pw.value); renderVault('암호화해서 보냈어요. 다른 기기에서는 이 비밀번호를 한 번 넣으면 돼요.'); });
   });
   el.onclick = async (e) => {
     const act = e.target.closest('[data-vault]')?.dataset.vault;
     if (act === 'change') el.querySelector('#pfChange').hidden = false;
-    if (act === 'forget' && confirm('이 기기에서 비밀번호(암호화 키)를 잊을까요? 입력한 내 조건은 이 브라우저에 남아요.')) { await V.forget(); renderVault('이 기기에서 잊었어요.'); }
+    if (act === 'forget' && confirm('이 기기에서 비밀번호(암호화 키)를 잊을까요? 입력한 내 조건과 가중치는 이 브라우저에 남아요.')) { await vaults.forget(); renderVault('이 기기에서 잊었어요.'); }
   };
 }
-document.addEventListener('ht:vault', () => { if (document.getElementById('pfVault')) { renderVault(); renderHeld(); } });
+document.addEventListener('ht:vault', () => { if (document.getElementById('pfVault')) renderVault(); renderHeld(); });
 
 // 집값으로 계산 (로드맵 23번): 대출 가능액·필요 현금·월 부담. 입력은 이 기기 브라우저에만 둔다
 const CALC_KEY = 'homeTrend.calc';
@@ -3748,15 +3829,9 @@ function bandName(id) {
   return `${isPy() ? `${pyType(edge)}평형` : `${edge}㎡`} ${id === 's' ? '이하' : '초과'}`;
 }
 
-async function viewFind(id) {
-  const Ln = window.Loan, Pf = window.Profile, Fd = window.Finder;
-  showLoading(`<h1>내 돈으로 살 수 있는 단지 찾기</h1>${skeleton()}`);
-  const [data, macro] = await Promise.all([getFinder(), getMacro(), getSupply()]);
-  if (isStale(id)) return;
-  destroyCharts();
-  const input = findStore.get();
-  const open = (state.findOpen ||= new Set()); // 펼친 지역 (이번 방문에서만)
-  const full = new Set(); // 단지를 모두 펼친 지역
+// 내 조건으로 구하는 최대 매수 가능가 (단지 찾기와 내 점수가 같이 쓴다)
+function budgetContext(macro) {
+  const Ln = window.Loan, Pf = window.Profile;
   // 금리·기타 비용은 '내 조건'의 '집값으로 계산'에 넣은 값을 같이 쓴다. 없으면 한국은행 평균 금리, 그것도 없으면 4%
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(CALC_KEY)) || {}; } catch (_) { /* 저장소 사용 불가 */ }
@@ -3773,6 +3848,19 @@ async function viewFind(id) {
     if (!maxMemo.has(k)) maxMemo.set(k, canCalc ? Ln.maxBudget(s, optsFor(code, over85)) : null);
     return maxMemo.get(k);
   };
+  return { s, rate, rateFrom, canCalc, optsFor, myMax };
+}
+
+async function viewFind(id) {
+  const Ln = window.Loan, Pf = window.Profile, Fd = window.Finder;
+  showLoading(`<h1>내 돈으로 살 수 있는 단지 찾기</h1>${skeleton()}`);
+  const [data, macro] = await Promise.all([getFinder(), getMacro(), getSupply()]);
+  if (isStale(id)) return;
+  destroyCharts();
+  const input = findStore.get();
+  const open = (state.findOpen ||= new Set()); // 펼친 지역 (이번 방문에서만)
+  const full = new Set(); // 단지를 모두 펼친 지역
+  const { s, rate, rateFrom, canCalc, optsFor, myMax } = budgetContext(macro);
   const limit = (code, over85) => input.budget ?? myMax(code, over85) ?? 0;
   let badBudget = false; // 예산 칸에 숫자가 아닌 값이 있음 → 내 조건 값으로 슬쩍 바꿔 찾지 않는다
   const isPart = (date) => date.slice(0, 7).replace('-', '') === data.partial;
@@ -3932,6 +4020,270 @@ async function viewFind(id) {
     }
   });
   render();
+}
+
+// ---------- 내 기준 지역·단지 점수 (로드맵 26번, 계산은 lib/score.js) ----------
+// 가중치는 이 브라우저에 두고(동기화는 암호문만), 점수 기록은 이 브라우저에만 둔다. 측정·주소에 넣지 않고 이 화면을 썼는지도 보내지 않는다
+const getScore = () => optional('score', STATIC ? 'data/score.json' : '/api/score');
+const SCORE_ROWS = 30; // 단지 순위에서 먼저 보여 줄 수
+const LOG_KEY = 'homeTrend.scoreLog';
+const LOG_MAX = 24;
+const LOG_APTS = 20;
+// [{ at 기록한 시각, ym 가격 기준월, weights, band, scope, only, regions: [[코드, 점수]], apts: [[코드, 단지 키, 면적대, 점수, 거래 중간값]] }]. 예산·재무 숫자는 넣지 않는다
+const scoreLog = {
+  list() { try { const v = JSON.parse(localStorage.getItem(LOG_KEY)); return Array.isArray(v) ? v.filter((x) => x && typeof x.at === 'string' && Array.isArray(x.regions) && Array.isArray(x.apts)) : []; } catch (_) { return []; } },
+  save(list) { try { if (list.length) localStorage.setItem(LOG_KEY, JSON.stringify(list)); else localStorage.removeItem(LOG_KEY); return true; } catch (_) { return false; } },
+};
+
+async function viewScore(id) {
+  const Ln = window.Loan, Fd = window.Finder, Sc = window.Score, N = window.Nearby;
+  showLoading(`<h1>내 기준 지역·단지 점수</h1>${skeleton()}`);
+  const [data, finder, macro, supply, dev] = await Promise.all([getScore(), getFinder(), getMacro(), getSupply(), getDevelopments()]);
+  if (isStale(id)) return;
+  if (!data) throw new Error('점수 자료를 받지 못했어요. 잠시 뒤 다시 열어 주세요');
+  destroyCharts();
+  const cond = findStore.get(); // 면적대·지역·예산은 단지 찾기와 같은 조건을 쓴다
+  const ui = (state.scoreUi ||= { tab: 'region', region: '', only: true });
+  const { s, canCalc, myMax } = budgetContext(macro);
+  const hasBudget = !!cond.budget || canCalc;
+  const limit = (code, over85) => cond.budget ?? myMax(code, over85) ?? 0;
+  const word = cond.budget ? '예산' : '가능가';
+  let w = weightStore.get();
+  let shown = SCORE_ROWS;
+  let coords = null; // 단지 순위를 처음 열 때 받는다 { 코드: 좌표 파일 }
+  const short = (code) => regionOf(code).name.replace(/ \(.+\)/, '');
+  const codes = () => state.meta.regions.filter((r) => cond.scope === 'all' || r.group === cond.scope).map((r) => r.code);
+  const ruleOf = (code) => (Ln.isLandPermit(code) ? 'permit' : Ln.isRegulated(code) ? 'regulated' : 'none');
+  const signed = (x) => (x == null ? '–' : `${x > 0 ? '+' : ''}${(x * 100).toFixed(1)}%`);
+  const ymText = (ym) => ym.slice(2).replace('-', '.');
+
+  // 조건(면적대·지역)이 바뀔 때만 다시 만든다. 가중치를 바꾸면 total만 다시 계산한다
+  let regionRows = [], aptRows = [];
+  function buildRegions() {
+    const found = Fd.search(finder, { band: cond.band, codes: codes(), limit, all: true });
+    regionRows = found.map((r) => ({
+      code: r.code, found: r,
+      items: Sc.regionItems({
+        row: data.regions[r.code], stock: data.regions[r.code]?.stock, supply, code: r.code, dev: dev && devOf(dev, r.code),
+        budget: hasBudget ? { under: r.under, total: r.total } : null, rule: ruleOf(r.code),
+      }),
+    }));
+  }
+  function buildApts() {
+    const avg = new Map(regionRows.map(({ code }) => [code, Sc.devAverage(coords?.[code]?.apts, dev?.items)]));
+    aptRows = regionRows.filter((r) => !ui.region || r.code === ui.region).flatMap(({ code, found, items: base }) => found.items
+      .filter((x) => !(hasBudget && ui.only) || x.under)
+      .map((x) => ({
+        code, x,
+        items: Sc.aptItems({
+          m: data.regions[code]?.apts?.[x.key]?.[x.band], base, dev: dev?.items, devAvg: avg.get(code),
+          at: coords?.[code] && Object.hasOwn(coords[code].apts, x.key) ? coords[code].apts[x.key] : null,
+          budget: hasBudget ? { under: x.under, total: x.total } : null,
+        }),
+      })));
+  }
+  const ranked = (rows) => Sc.rank(rows.map((r) => ({ ...r, t: Sc.total(r.items, w) })));
+
+  // 항목마다 원래 숫자
+  const evidence = {
+    budget: (i) => (i.s == null ? (hasBudget ? '이 면적대 거래 없음' : '내 조건이나 예산을 넣으면 계산해요') : `${word} 이하 거래 ${i.under.toLocaleString()} / ${i.total.toLocaleString()}건`),
+    price: (i) => (i.s == null ? '' : i.now ? `㎡당 가격 1년 전보다 ${signed(i.chg12m)} (최근 6개월 ${i.now}건, 1년 전 ${i.prev}건)` : `3개월 ${signed(i.chg3m)} · 12개월 ${signed(i.chg12m)}`),
+    jeonse: (i) => (i.s == null ? '' : `${fmtPct(i.ratio, 0)}${i.now ? ` (최근 6개월 매매 ${i.now}건, 전세 ${i.rent}건)` : ''}`),
+    volume: (i) => (i.s == null ? '' : i.past ? `최근 6개월 ${i.now}건, 그 전 3년의 6개월 평균 ${(i.past / 6).toFixed(1)}건보다 ${signed(i.chg)}` : `월 ${i.perMonth}건, 최근 ${i.baseMonths}개월 중위보다 ${signed(i.chg)}`),
+    supply: (i) => (i.s == null ? '' : `${ymText(i.from)}~${ymText(i.to)} ${i.units.toLocaleString()}세대, 기존 ${i.stock.toLocaleString()}세대의 연 ${(i.perYear * 100).toFixed(1)}%`),
+    dev: (i, apt) => (i.average ? `위치 자료가 없어 이 지역에서 위치를 아는 단지 ${i.count.toLocaleString()}곳의 평균을 썼어요` : i.s == null ? (apt ? '단지 위치 자료 없음' : '') : i.list.length ? i.list.map((x) => `${esc(x.name)} ${esc(x.stage)}${x.m != null ? ` ${N.fmtDistance(x.m)}` : ''} <span class="muted">+${Math.round(x.points)}</span>`).join(', ') : apt ? '반경 안에 위치를 아는 사업 없음' : '정리해 둔 사업 없음'),
+    rule: (i) => ({ permit: '토지거래허가구역 (실거주 의무)', regulated: '규제지역', none: '규제지역·토지거래허가구역 아님' }[i.kind]),
+  };
+  function detail(r, apt) {
+    return `<div class="table-wrap"><table class="score-items"><thead><tr><th class="l">항목</th><th>점수</th><th>가중치</th><th class="l">근거 숫자</th></tr></thead><tbody>
+      ${Sc.ITEMS.map(({ id: k, name }) => {
+        const i = r.items[k];
+        return `<tr class="${w[k] ? '' : 'off'}"><td class="l">${name}</td><td class="num">${i.s == null ? '–' : Math.round(i.s)}</td><td class="num">${w[k]}</td><td class="l">${i.s == null ? `<span class="tag">자료 없음</span> <span class="muted">${evidence[k](i, apt)}</span>` : evidence[k](i, apt)}${apt && i.region && i.s != null ? ' <span class="tag">지역 값</span>' : ''}${i.average ? ' <span class="tag">지역 평균</span>' : ''}</td></tr>`;
+      }).join('')}</tbody></table></div>`;
+  }
+  const bars = (r) => `<span class="score-bars" aria-hidden="true">${Sc.ITEMS.filter((x) => w[x.id]).map(({ id: k, name }) => `<i title="${name} ${r.items[k].s == null ? '자료 없음' : Math.round(r.items[k].s)}" class="${r.items[k].s == null ? 'none' : ''}" style="flex:${w[k]}"><b style="height:${r.items[k].s ?? 0}%"></b></i>`).join('')}</span>`;
+  const nameOf = (k) => Sc.ITEMS.find((x) => x.id === k).name;
+  const lack = (t) => (t.missing.length ? `<span class="tag" title="빠진 항목: ${t.missing.map(nameOf).join(', ')}">${t.missing.map(nameOf).join('·')} 빠짐</span>` : '');
+  const scoreCell = (r, n) => `<span class="score-no num">${r.t.ranked ? `${n}위` : '–'}</span>`;
+  const big = (t) => `<span class="score-val num">${t.score == null ? '–' : t.score.toFixed(1)}</span>`;
+
+  function regionHtml(r, i) {
+    return `<details class="card score-row" data-row="${r.code}"><summary>${scoreCell(r, i + 1)}<span class="score-name"><b>${esc(short(r.code))}</b> ${lack(r.t)}${hasMissing(r.code) || finder.missing.includes(r.code) ? '<span class="tag">일부 달 자료 누락</span>' : ''}</span>${bars(r)}${big(r.t)}</summary>
+      <div class="score-body">${detail(r, false)}<p class="links find-links"><button type="button" class="btn" data-apts="${r.code}">이 지역 단지 순위</button> <a href="#/r/${r.code}">지역 화면 →</a></p></div></details>`;
+  }
+  function aptHtml(r, i) {
+    const { x, code } = r, on = watch.has(code, x.key);
+    return `<details class="card score-row" data-row="${code}|${esc(x.key)}|${x.band}"><summary>${scoreCell(r, i + 1)}<span class="score-name"><b>${esc(x.apt)}</b> <span class="muted">${esc(short(code))} ${esc(x.dong)}${x.built ? ` · ${x.built}년` : ''} · ${fmtArea(x.area, true)} · 거래 중간값 ${fmtEok(x.mid)}</span> ${lack(r.t)}</span>${bars(r)}${big(r.t)}</summary>
+      <div class="score-body">${detail(r, true)}<p class="links find-links"><a href="#/a/${code}/${encodeURIComponent(x.key)}" data-open="${esc(x.key)}" data-code="${code}" data-area="${x.area}">단지 화면 →</a> <button type="button" class="star ${on ? 'on' : ''}" data-star="${i}" aria-pressed="${on}" aria-label="${esc(x.apt)} 관심단지에 저장" title="관심단지에 저장 (${fmtArea(x.area, true)}를 관심 평형으로)">★</button></p></div></details>`;
+  }
+
+  let rows = [];
+  const out = () => document.getElementById('scoreOut');
+  function render() {
+    const apt = ui.tab === 'apt';
+    const open = new Set([...out().querySelectorAll('details[open]')].map((d) => d.dataset.row));
+    const none = !Sc.ITEMS.some((x) => w[x.id]);
+    rows = none ? [] : ranked(apt ? aptRows : regionRows);
+    const first = rows[0]?.t.ranked ? rows[0] : null;
+    const list = apt ? rows.slice(0, shown) : rows;
+    const bandText = cond.band === 'all' ? '모든 면적' : `전용 ${bandName(cond.band)}`;
+    out().innerHTML = none ? '<p class="card muted">가중치가 모두 0이에요. 중요한 항목의 가중치를 올려 주세요.</p>' : `
+      ${first ? `<p class="lead">내 기준 1위 <b>${esc(apt ? `${short(first.code)} ${first.x.apt}` : short(first.code))}</b> ${first.t.score.toFixed(1)}점 <span class="muted">${apt ? `${bandText} 단지 ${rows.length.toLocaleString()}곳` : `${rows.length}개 지역`} 중</span></p>` : ''}
+      <p class="find-past">지금까지의 숫자를 내가 정한 가중치로 줄 세운 것이에요. <b>앞으로의 가격이나 지금 나온 매물을 뜻하지 않아요.</b></p>
+      ${list.map(apt ? aptHtml : regionHtml).join('') || `<p class="card muted">${hasBudget && ui.only ? `이 조건으로는 ${word} 이하로 체결된 거래가 있는 단지가 없어요.` : '이 조건에 맞는 거래가 없어요.'}</p>`}
+      ${list.length < rows.length ? `<button type="button" class="btn" id="scoreMore">${Math.min(SCORE_ROWS, rows.length - list.length)}개 더 보기 (${list.length} / ${rows.length.toLocaleString()})</button>` : ''}`;
+    out().querySelectorAll('details').forEach((d) => { if (open.has(d.dataset.row)) d.open = true; });
+  }
+  async function refresh() {
+    document.querySelectorAll('#scoreTab button').forEach((b) => b.classList.toggle('on', b.dataset.t === ui.tab));
+    document.getElementById('scoreAptOpts').hidden = ui.tab !== 'apt';
+    if (ui.tab === 'apt') {
+      if (!coords) {
+        out().innerHTML = skeleton();
+        const all = state.meta.regions.map((r) => r.code);
+        const got = await Promise.all(all.map(getCoords));
+        if (isStale(id)) return;
+        coords = Object.fromEntries(all.map((c, i) => [c, got[i]]));
+      }
+      buildApts();
+    }
+    if (out()) render();
+  }
+
+  // ---------- 점수 기록: 나중에 실제 가격 변화와 비교한다 ----------
+  const baseYm = Object.values(data.regions).map((r) => r.ym).filter(Boolean).sort().pop() || null;
+  const maAt = (code, ym) => data.regions[code]?.ma.find(([y]) => y === ym)?.[1] ?? null;
+  const priceNow = new Map(); // '코드|단지|면적대' → 지금 거래 중간값
+  function aptPrice(code, key, band) {
+    if (!priceNow.has(code)) {
+      const [r] = Fd.search(finder, { band: 'all', codes: [code], limit: () => 0, all: true });
+      priceNow.set(code, new Map(r.items.map((x) => [`${x.key}|${x.band}`, x.mid])));
+    }
+    return priceNow.get(code).get(`${key}|${band}`) ?? null;
+  }
+  async function record() {
+    if (!coords) { // 단지 순위도 함께 남긴다
+      const all = state.meta.regions.map((r) => r.code);
+      const got = await Promise.all(all.map(getCoords));
+      if (isStale(id)) return;
+      coords = Object.fromEntries(all.map((c, i) => [c, got[i]]));
+    }
+    buildApts();
+    const pick = (list) => ranked(list).filter((r) => r.t.ranked);
+    const r1 = (x) => Math.round(x * 10) / 10;
+    const entry = {
+      at: new Date().toISOString(), ym: baseYm, weights: { ...w }, band: cond.band, scope: cond.scope, region: ui.region, only: hasBudget && ui.only,
+      regions: pick(regionRows).map((r) => [r.code, r1(r.t.score)]),
+      apts: pick(aptRows).slice(0, LOG_APTS).map((r) => [r.code, r.x.key, r.x.band, r1(r.t.score), r.x.mid]),
+    };
+    const ok = scoreLog.save([entry, ...scoreLog.list()].slice(0, LOG_MAX));
+    renderLog(ok ? '기록했어요. 다음 달부터 그 뒤의 가격 변화를 함께 보여 줘요.' : '이 브라우저에 저장할 수 없어요 (사생활 보호 모드 등).');
+  }
+  function logHtml(e, i) {
+    const mean = (xs) => { const v = xs.filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+    const moved = !!e.ym && !!baseYm && baseYm > e.ym;
+    const regions = e.regions.filter(([c]) => regionOf(c)).map(([c, sc]) => { const a = maAt(c, e.ym), b = maAt(c, baseYm); return { c, sc, chg: moved && a && b ? b / a - 1 : null }; });
+    const top = regions.slice(0, 10);
+    const apts = e.apts.filter(([c]) => regionOf(c)).map(([c, key, band, sc, then]) => ({ c, key, band, sc, then, now: aptPrice(c, key, band) }));
+    const ws = Sc.normalizeWeights(e.weights);
+    return `<details class="score-log" data-log="${i}"><summary><b>${fmtLocalTime(e.at)}</b> <span class="muted">1위 ${top[0] ? esc(short(top[0].c)) : '–'}${moved && top.length ? ` · 상위 10곳 평균 ${signed(mean(top.map((x) => x.chg)))}, 전체 평균 ${signed(mean(regions.map((x) => x.chg)))}` : ''}</span></summary>
+      <p class="muted pf-fine">가중치 ${Sc.ITEMS.map((x) => `${x.name} ${ws[x.id]}`).join(' · ')} / ${e.band === 'all' ? '모든 면적' : bandName(e.band)}, ${e.scope === 'all' ? '서울 + 경기' : esc(e.scope)}${e.region && regionOf(e.region) ? ` (단지는 ${esc(short(e.region))}만)` : ''}${e.only ? ', 가능가나 예산 이하 거래가 있던 단지만' : ''}</p>
+      ${moved ? '' : '<p class="muted">아직 그 뒤로 신고가 끝난 달이 없어 지역 가격 변화를 계산하지 못해요.</p>'}
+      <div class="pf-tables"><div class="table-wrap"><table><thead><tr><th class="l">지역</th><th>그때 점수</th><th>${e.ym ? `${fmtYm(e.ym)}${moved ? ` → ${fmtYm(baseYm)}` : ''}` : ''} 평당가</th></tr></thead><tbody>${top.map((x) => `<tr><td class="l">${esc(short(x.c))}</td><td>${x.sc}</td><td>${signed(x.chg)}</td></tr>`).join('')}</tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th class="l">단지</th><th>그때 점수</th><th>그때 → 지금 거래 중간값</th></tr></thead><tbody>${apts.map((x) => `<tr><td class="l"><a href="#/a/${x.c}/${encodeURIComponent(x.key)}">${esc(x.key.split('|')[1])}</a> <span class="muted">${esc(short(x.c))} · ${bandName(x.band)}</span></td><td>${x.sc}</td><td>${fmtEok(x.then)} → ${x.now == null ? '거래 없음' : `${fmtEok(x.now)} (${signed(x.now / x.then - 1)})`}</td></tr>`).join('')}</tbody></table></div></div>
+      <button type="button" class="btn" data-dellog="${i}">이 기록 지우기</button></details>`;
+  }
+  function renderLog(msg = '') {
+    const list = scoreLog.list();
+    document.getElementById('scoreLog').innerHTML = `<div class="row"><h2 style="margin:0">점수 기록</h2><span class="spacer"></span><button type="button" class="btn" id="scoreSave">지금 순위 기록하기</button></div>
+      <p class="muted pf-fine">기록한 날짜·가중치·순위를 남겨 두고, 나중에 그 뒤의 실제 가격 변화와 비교해요. 이 브라우저에만 최근 ${LOG_MAX}개까지 남고 다른 기기와 맞추지 않아요. 예산이나 재무 숫자는 넣지 않아요. 지역은 단지 구성을 보정한 평당가, 단지는 최근 6개월과 이번 달 거래의 중간값이라 거래된 층이나 면적에 따라 달라질 수 있어요.</p>
+      ${list.map(logHtml).join('')}<p class="muted sync-msg" role="status">${esc(msg)}</p>`;
+  }
+
+  // ---------- 화면 ----------
+  const R = Sc.RANGES, pc = (x) => `${Math.round(x * 100)}%`;
+  const D = Sc.DEV_POINTS;
+  const rules = {
+    budget: `고른 면적대의 최근 ${finder.months}개월과 이번 달 거래 중 ${word} 이하인 거래의 비율이에요. 70%면 70점이에요.`,
+    price: `3개월 변화 ${pc(R.chg3m[0])}~+${pc(R.chg3m[1])}, 12개월 변화 ${pc(R.chg12m[0])}~+${pc(R.chg12m[1])}를 각각 0~100점으로 바꿔 평균해요. 많이 오른 곳이 높아요. 단지는 신고가 끝난 최근 6개월과 1년 전 같은 6개월의 ㎡당 가격을 비교해요.`,
+    jeonse: `${pc(R.jeonse[0])}면 0점, ${pc(R.jeonse[1])} 이상이면 100점이에요.`,
+    volume: `최근 3개월 월평균 거래가 36개월 중위보다 ${pc(-R.volume[0])} 적으면 0점, ${pc(R.volume[1])} 많으면 100점이에요. 단지는 최근 6개월을 그 전 3년의 6개월 평균과 비교해요.`,
+    supply: `앞으로 ${Sc.SUPPLY_MONTHS}개월(자료가 더 일찍 끝나면 거기까지)의 입주 예정 세대수를 기존 아파트 세대수로 나눠 한 해 비율로 바꿔요. 없으면 100점, 연 ${pc(R.supply[0])} 이상이면 0점이에요.`,
+    dev: `착공 ${D.착공}점, 계획 확정 ${D['계획 확정']}점, 구상 ${D.구상}점을 더하고 100점에서 멈춰요. 단지는 가까울수록 높아요 (500m 안은 그대로, 철도 ${N.radiusOf('철도') / 1000}km·택지와 업무지구 ${N.radiusOf('택지') / 1000}km에서 0). 위치 자료가 없는 단지는 같은 지역에서 위치를 아는 단지들의 평균을 써요. 재개발·재건축은 서울 자료만 있어 넣지 않았어요.`,
+    rule: `토지거래허가구역 ${Sc.RULE_POINTS.permit}점, 규제지역만이면 ${Sc.RULE_POINTS.regulated}점, 둘 다 아니면 ${Sc.RULE_POINTS.none}점이에요.`,
+  };
+  const share = () => { const sum = Sc.ITEMS.reduce((a, x) => a + w[x.id], 0); return (k) => (sum ? `${Math.round((w[k] / sum) * 100)}%` : '0%'); };
+  const opt = (v, label, cur) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${label}</option>`;
+  app.innerHTML = `<h1>내 기준 지역·단지 점수</h1>
+    <p class="pf-private">가중치와 점수는 <b>이 기기의 브라우저에서만</b> 계산하고 측정·주소에 넣지 않아요. <a href="#/me">내 조건</a>에서 다른 기기와 맞추기를 켜면 가중치도 암호화해서 맞춰요.${isJ() ? ' 이 화면은 전세 보기에서도 매매 기준이에요.' : ''}</p>
+    <div id="syncHeld"></div>
+    <section class="card"><div class="row"><h2 style="margin:0">가중치</h2><span class="spacer"></span><button type="button" class="btn" id="scoreReset">기본값으로</button></div>
+      <form id="scoreWeights" class="score-weights" autocomplete="off">${Sc.ITEMS.map((x) => `<label><span>${x.name}</span><input type="range" name="${x.id}" min="0" max="${Sc.WEIGHT_MAX}" step="1" value="${w[x.id]}" aria-label="${x.name} 가중치"><output class="num" data-w="${x.id}"></output></label>`).join('')}</form>
+      <details class="score-rules"><summary>항목마다 0~100점으로 바꾸는 기준</summary><dl>${Sc.ITEMS.map((x) => `<dt>${x.name}</dt><dd>${rules[x.id]}</dd>`).join('')}</dl>
+        <p class="muted">점수는 항목 점수를 가중치로 평균한 값이에요. 자료가 없는 항목은 빼고 나머지로 평균하며, 자료가 있는 항목의 가중치가 절반이 안 되면 순위를 매기지 않아요. 단지 거래가 적어 구하지 못한 값(최근 6개월 ${Sc.MIN_DEALS}건 미만 등)은 지역 값을 쓰고 '지역 값'으로 표시해요. 범위와 배점은 비교하려고 정한 가정이고, 앞으로의 가격을 맞히도록 검증한 값이 아니에요.</p></details>
+      <form id="scoreCond" class="pf-grid score-cond" autocomplete="off">
+        <label class="pf-field"><span>면적대 (전용)</span><select name="band">${Fd.BANDS.map((b) => opt(b.id, bandName(b.id), cond.band)).join('')}${opt('all', '모든 면적', cond.band)}</select></label>
+        <label class="pf-field"><span>지역</span><select name="scope">${opt('all', '서울 + 경기', cond.scope)}${opt('서울', '서울', cond.scope)}${opt('경기', '경기', cond.scope)}</select></label>
+      </form>
+      <p class="find-need">${cond.budget ? `단지 찾기에 직접 넣은 예산 ${fmtEok(cond.budget)}으로 계산해요. <a href="#/find">바꾸기 →</a>`
+        : canCalc ? `<a href="#/me">내 조건</a>으로 계산한 최대 매수 가능가를 써요. 지역 규제와 면적에 따라 달라요. <a href="#/find">가능가 보기 →</a>${s.income == null ? ' 연소득이 없어 DSR 한도를 빼고 계산했어요.' : ''}`
+          : '내 예산 적합도는 아직 빠져 있어요. <a href="#/me">내 조건 넣기 →</a> 또는 <a href="#/find">예산 직접 넣기 →</a>'}</p>
+    </section>
+    <div class="row score-bar"><div class="seg" id="scoreTab"><button type="button" data-t="region">지역 순위</button><button type="button" data-t="apt">단지 순위</button></div>
+      <span id="scoreAptOpts" class="row" hidden><select id="scoreRegion" aria-label="단지 순위를 볼 지역"></select>
+      ${hasBudget ? `<label class="pf-check" style="margin:0"><input type="checkbox" id="scoreOnly" ${ui.only ? 'checked' : ''}> ${word} 이하 거래가 있던 단지만</label>` : ''}</span></div>
+    <div id="scoreOut"></div>
+    <section class="card" id="scoreLog"></section>
+    <ul class="pf-notes muted">
+      <li>가격 흐름·거래량은 신고가 끝난 ${fmtYm(baseYm)}까지, 예산 적합도는 이번 달까지의 매매예요. 단지 값에서는 직거래와 일괄 거래를 뺐어요.</li>
+      <li>기존 세대수는 ${outLink(esc(data.stockSource), '한국부동산원 공동주택 단지 식별정보')}의 아파트를 더한 값이에요 (${fmtDate(data.stockAsOf)}까지 사용승인).${supply ? ` 입주 예정은 ${fmtDate(supply.asOf)} 기준 추정치이고 임대를 포함해요.` : ''}</li>
+      <li>호재는 정리해 둔 사업만 세고, 위치 자료가 없는 새 역은 단지 거리 계산에서 빠져요. 위치 자료 ${outLink('https://www.openstreetmap.org/copyright', '© OpenStreetMap contributors')}, ${outLink('https://docs.overturemaps.org/attribution/', 'Overture Maps')}</li>
+    </ul>`;
+  const form = document.getElementById('scoreWeights');
+  const drawWeights = () => { const f = share(); Sc.ITEMS.forEach((x) => { form.elements[x.id].value = w[x.id]; form.querySelector(`[data-w="${x.id}"]`).textContent = w[x.id] ? `${w[x.id]} (${f(x.id)})` : '안 봄'; }); };
+  const drawRegions = () => {
+    if (ui.region && !codes().includes(ui.region)) ui.region = '';
+    document.getElementById('scoreRegion').innerHTML = opt('', '모든 지역', ui.region) + codes().sort((a, b) => short(a).localeCompare(short(b), 'ko')).map((c) => opt(c, esc(short(c)), ui.region)).join('');
+  };
+  form.addEventListener('submit', (e) => e.preventDefault());
+  form.addEventListener('input', (e) => { w = Sc.normalizeWeights({ ...w, [e.target.name]: Number(e.target.value) }); drawWeights(); render(); });
+  form.addEventListener('change', () => weightStore.set(w)); // 끄는 동안에는 저장하지 않고 놓을 때 한 번 저장한다
+  document.getElementById('scoreReset').addEventListener('click', () => { w = Sc.normalizeWeights(null); weightStore.set(w); drawWeights(); render(); });
+  document.getElementById('scoreCond').addEventListener('change', (e) => {
+    cond[e.target.name] = e.target.value;
+    findStore.set(cond);
+    shown = SCORE_ROWS;
+    drawRegions();
+    buildRegions();
+    refresh();
+  });
+  document.getElementById('scoreTab').addEventListener('click', (e) => { const t = e.target.closest('[data-t]')?.dataset.t; if (t) { ui.tab = t; shown = SCORE_ROWS; refresh(); } });
+  document.getElementById('scoreRegion').addEventListener('change', (e) => { ui.region = e.target.value; shown = SCORE_ROWS; refresh(); });
+  document.getElementById('scoreOnly')?.addEventListener('change', (e) => { ui.only = e.target.checked; shown = SCORE_ROWS; refresh(); });
+  out().addEventListener('click', (e) => {
+    if (e.target.closest('#scoreMore')) { shown += SCORE_ROWS; render(); return; }
+    const apts = e.target.closest('[data-apts]'), link = e.target.closest('[data-open]'), star = e.target.closest('[data-star]');
+    if (apts) { ui.tab = 'apt'; ui.region = apts.dataset.apts; shown = SCORE_ROWS; drawRegions(); refresh(); document.getElementById('scoreTab').scrollIntoView({ block: 'start' }); }
+    // 단지 화면이 이 면적대에서 가장 많이 거래된 면적으로 열리게 한다
+    if (link) state.aptArea = { ...(state.aptArea || {}), [`${link.dataset.code}:${link.dataset.open}`]: link.dataset.area };
+    if (star) {
+      const { x, code } = rows[+star.dataset.star];
+      const on = watch.toggle({ code, key: x.key, name: x.apt, jibun: x.jibun, region: regionOf(code).name, area: x.area });
+      // 같은 단지가 다른 면적대로도 나와 있으면 함께 바꾼다
+      out().querySelectorAll('[data-star]').forEach((b) => { const y = rows[+b.dataset.star]; if (y.code === code && y.x.key === x.key) { b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); } });
+    }
+  });
+  document.getElementById('scoreLog').addEventListener('click', (e) => {
+    const del = e.target.closest('[data-dellog]');
+    if (e.target.closest('#scoreSave')) { e.target.closest('#scoreSave').disabled = true; record(); }
+    if (del && confirm('이 점수 기록을 지울까요?')) { scoreLog.save(scoreLog.list().filter((_, i) => i !== +del.dataset.dellog)); renderLog(); }
+  });
+  drawWeights();
+  drawRegions();
+  buildRegions();
+  renderHeld();
+  renderLog();
+  await refresh();
 }
 
 initDeal();

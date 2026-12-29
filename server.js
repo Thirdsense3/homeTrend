@@ -10,6 +10,8 @@ const { getReb } = require('./lib/reb');
 const policies = require('./lib/policies');
 const supply = require('./lib/supply');
 const finder = require('./lib/finder');
+const score = require('./lib/score');
+const stock = require('./lib/stock');
 const developments = require('./lib/developments');
 const renewal = require('./lib/renewal');
 const regions = require('./data/regions.json');
@@ -26,6 +28,7 @@ let rebCache = null;
 let rebLoading = null;
 let searchCache = null;
 let finderCache = null;
+let scoreCache = null;
 
 const routes = [
   [/^\/api\/meta$/, async () => ({ mode: mode(), regions: regions.map(({ demoBase, ...r }) => r) })],
@@ -95,6 +98,27 @@ const routes = [
     return data;
   }],
 
+  // 내 기준 점수 지표 (로드맵 26번). 단지 찾기처럼 받아 둔 캐시만 읽는다. 매매나 전월세를 다 받지 않은 지역은 지표를 비운다(없음)
+  [/^\/api\/score$/, async () => {
+    if (scoreCache && Date.now() - scoreCache.at < 60 * 60 * 1000) return scoreCache.data;
+    const stockData = stock.validate(readData('housing-stock.json'), regions);
+    const yms = monthRange(60), out = {};
+    let complete = true;
+    for (const r of regions) {
+      const [t, j, cur] = await Promise.all([
+        Promise.all(yms.map((ym) => cachedMonth('trade', r.code, ym))), Promise.all(yms.map((ym) => cachedMonth('rent', r.code, ym))), cachedMonth('trade', r.code, currentYm()),
+      ]);
+      out[r.code] = { stock: stockData.regions[r.code], ma: [], apts: {} };
+      if ([...t, ...j].some((m) => !m)) { complete = false; continue; }
+      const trades = t.flat(), rents = j.flat();
+      const found = finder.summarize(an.markBulk([...trades, ...(cur || [])]).filter((x) => !x.bulk), finder.fromDate(yms));
+      Object.assign(out[r.code], score.regionRow(an.regionSummary(yms, trades, rents)), { apts: score.aptRows(yms, trades, rents, score.keysOf(found)) });
+    }
+    const data = score.file(out, stockData);
+    if (complete) scoreCache = { at: Date.now(), data };
+    return data;
+  }],
+
   // 정책 자료 (data/policies.json). 고친 내용이 바로 보이게 매번 읽고 검사한다
   [/^\/api\/policies$/, async () => policies.validate(JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'policies.json'), 'utf8')), regions)],
 
@@ -135,7 +159,7 @@ function notFound(msg = 'not found') {
 
 function serveStatic(res, pathname) {
   // 분석 모듈은 서버와 브라우저가 같은 파일을 쓴다
-  const shared = ['/analyze.js', '/complexes.js', '/profile.js', '/vault.js', '/loan.js', '/finder.js', '/nearby.js'].includes(pathname);
+  const shared = ['/analyze.js', '/complexes.js', '/profile.js', '/vault.js', '/loan.js', '/finder.js', '/nearby.js', '/score.js'].includes(pathname);
   const file = shared
     ? path.join(__dirname, 'lib', path.basename(pathname))
     : path.normalize(path.join(PUBLIC, pathname === '/' ? 'index.html' : pathname));

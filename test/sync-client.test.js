@@ -14,7 +14,7 @@ const profileSource = source.slice(source.indexOf('// 내 재무 프로필 (로�
 function browser(fetch, { Vault = require('../lib/vault') } = {}) {
   const storage = {};
   const ctx = {
-    window: { Analyze: an, Profile: require('../lib/profile'), Vault }, console, setTimeout, clearTimeout, fetch,
+    window: { Analyze: an, Profile: require('../lib/profile'), Score: require('../lib/score'), Vault }, console, setTimeout, clearTimeout, fetch,
     document: { getElementById: () => null, addEventListener: () => {}, dispatchEvent: () => {} },
     localStorage: { getItem: (k) => storage[k] ?? null, setItem: (k, v) => { storage[k] = String(v); }, removeItem: (k) => { delete storage[k]; } },
     location: { hash: '#/' }, route: () => {}, regionOf: () => null, Event: class { constructor(t) { this.type = t; } },
@@ -27,7 +27,7 @@ function browser(fetch, { Vault = require('../lib/vault') } = {}) {
     };
     ${profileSource}
     state.meta = { api: 'https://api.test', buildNo: 100 };
-    globalThis.result = { sync, watch, regionLikes, sealed, profileStore, profileVault, SYNC_BATCH };`, ctx);
+    globalThis.result = { sync, watch, regionLikes, sealed, profileStore, profileVault, weightStore, weightVault, vaultKey, vaults, SYNC_BATCH };`, ctx);
   return { ...ctx.result, storage };
 }
 
@@ -369,4 +369,71 @@ test('다른 기기 없이 연달아 입력하면 암호화가 밀려도 충돌 
   await settle(b);
   assert.equal(b.sync.held(), null);
   assert.equal((await serverProfile()).cash, 275);
+});
+
+// 로드맵 26번: 점수 가중치도 같은 비밀번호로 맞춘다
+const serverWeights = (srv, k) => { const [code] = srv.db.keys(); const it = srv.db.get(code).items['x:weights']; return it && !it.d ? V.open(k.key, 'x:weights', it.v) : null; };
+const flush = async (b) => { await b.vaultKey.chain; await b.sync.run(); await settle(b); await b.vaultKey.chain; };
+
+test('가중치: 고친 뒤에만 암호화해 보내고, 다른 기기 값을 받는다', async () => {
+  const { srv, b, k } = await vaultDevice();
+  assert.equal(serverWeights(srv, k), null);
+  b.weightStore.set({ price: 5 });
+  await flush(b);
+  assert.equal((await serverWeights(srv, k)).price, 5);
+  assert.ok(!JSON.stringify([...srv.db.values()]).includes('jeonse'));
+  otherDevice(srv, 'x:weights', await V.seal(k.key, k, 'x:weights', { price: 1 }));
+  await flush(b);
+  assert.equal(b.weightStore.get().price, 1);
+  assert.equal(b.sync.held(), null);
+  assert.equal(b.profileStore.get().cash, 100);
+});
+
+test('가중치: 두 기기가 따로 고치면 받은 값을 두고 확인을 기다린다', async () => {
+  const { srv, b, k } = await vaultDevice();
+  b.weightStore.set({ price: 5 });
+  await flush(b);
+  otherDevice(srv, 'x:weights', await V.seal(k.key, k, 'x:weights', { price: 1 }));
+  b.weightStore.set({ price: 4 });
+  await flush(b);
+  assert.equal((await serverWeights(srv, k)).price, 1);
+  assert.deepEqual(plain(b.sync.held().changes.map((c) => c.id)), ['x:weights']);
+  b.sync.applyHeld();
+  await flush(b);
+  assert.equal((await serverWeights(srv, k)).price, 4);
+});
+
+test('비밀번호 바꾸기: 두 상자를 새 키로 바꾸고, 다른 기기는 새 비밀번호로 둘 다 받는다', async () => {
+  const { srv, b } = await vaultDevice();
+  b.weightStore.set({ price: 5 });
+  await flush(b);
+  await b.vaults.setPassword('new password 1');
+  await flush(b);
+  const c = browser(srv.fetch);
+  await c.sync.link([...srv.db.keys()][0]);
+  await c.vaultKey.chain;
+  assert.equal(c.vaults.locked(), true);
+  await assert.rejects(c.vaults.unlock('correct horse'), /맞지 않아요/);
+  await c.vaults.unlock('new password 1');
+  await flush(c);
+  assert.equal(c.vaults.locked(), false);
+  assert.equal(c.weightStore.get().price, 5);
+  assert.equal(c.profileStore.get().cash, 100);
+});
+
+test('한쪽 상자만 새 비밀번호로 바뀐 경우(예전 화면을 연 기기): 새 비밀번호를 넣으면 다른 상자도 새 키로 맞춘다', async () => {
+  const { srv, b } = await vaultDevice();
+  b.weightStore.set({ price: 5 });
+  await flush(b);
+  const salt = V.newSalt();
+  const k2 = { key: await V.deriveKey('new password 2', salt, V.ITER), salt, it: V.ITER };
+  otherDevice(srv, 'x:profile', await V.seal(k2.key, k2, 'x:profile', { cash: 300 }));
+  await flush(b);
+  assert.equal(b.vaults.locked(), true);
+  await b.vaults.unlock('new password 2');
+  await flush(b);
+  assert.equal(b.vaults.locked(), false);
+  assert.equal(b.profileStore.get().cash, 300);
+  assert.equal(b.weightStore.get().price, 5);
+  assert.equal((await serverWeights(srv, k2)).price, 5);
 });
