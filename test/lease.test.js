@@ -120,7 +120,7 @@ test('fetchMonth strict: 전체 건수를 다 받기 전에 빈 페이지가 오
   try {
     const m = require('../lib/molit');
     const item = '<item><aptNm>가</aptNm><deposit>1</deposit></item>';
-    reply = (k) => ({ status: 200, body: `<resultCode>000</resultCode>${k === 1 ? item : ''}<totalCount>2</totalCount>` });
+    reply = (k) => ({ status: 200, body: `<resultCode>000</resultCode>${k === 1 ? `${item}<totalCount>2</totalCount>` : '<totalCount>0</totalCount>'}` });
     await assert.rejects(m.fetchMonth('rent', '11110', '202401', { strict: true }), /2건 중 1건/);
     n = 0; reply = () => ({ status: 429, body: '<returnReasonCode>22</returnReasonCode>' });
     await assert.rejects(m.fetchMonth('rent', '11110', '202401'), (e) => e.quota === true);

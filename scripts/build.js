@@ -305,18 +305,18 @@ function write(rel, data) {
   const leaseTotal = leaseCount.신규 + leaseCount.갱신 + leaseCount[''];
   if (leaseTotal) console.log(`전세 계약 구분 (최근 6개 완성월 ${leaseTotal.toLocaleString()}건): ${Object.entries(leaseCount).map(([k, n]) => `${k || '구분 없음'} ${(n / leaseTotal * 100).toFixed(1)}%`).join(' · ')}`);
   // 계약 구분 채우기 (다음 빌드부터 반영). 모든 지역이 고르게 채워지도록 최근 달부터 받는다. 과거 자료처럼 실패해도 배포에는 영향이 없다
-  // 하루 한도를 나눠 쓰지 않도록, 채울 달이 남아 있으면 과거 자료는 받지 않는다
-  let leaseLeft = 0;
+  // 하루 한도를 나눠 쓰지 않도록, 채우다 멈춘 날에는 과거 자료를 받지 않는다. 몇 달만 실패하고 끝까지 갔으면 받는다
+  let leaseStopped = false;
   if (LEASE_REFILL_CALLS > 0 && leaseStale.length) {
     const started = Date.now();
     const f = await refillLease(leaseStale, { limit: LEASE_REFILL_CALLS, today, maxMs: LEASE_REFILL_MS });
-    leaseLeft = f.left;
+    leaseStopped = !!f.stopped;
     console.log(`전세 계약 구분 채우기: ${f.fetched}개월, 남은 ${f.left}개월, 오늘 요청 ${f.calls}회 (${Math.round((Date.now() - started) / 60000)}분)${f.stopped ? ` · 중단 (${f.stopped})` : ''}`);
     f.failed.slice(0, 10).forEach((m) => console.warn(`  [계약 구분 실패] ${m}`));
   }
   // 과거 자료 받아 두기 (다음 빌드부터 차트에 반영). 사이트 파일은 이미 다 썼으니 여기서 실패해도 배포에는 영향이 없다.
   // 실패는 배포 중단 판정(failures)에 넣지 않는다. 한도 초과 등으로 한 번이라도 실패하면 오늘은 그만 받는다
-  if (mode() === 'live' && BACKFILL_MONTHS > 0 && olderYms.length && !leaseLeft) {
+  if (mode() === 'live' && BACKFILL_MONTHS > 0 && olderYms.length && !leaseStopped) {
     let fetched = 0, stopped = null;
     const started = Date.now();
     // 모든 지역이 고르게 늘어나도록 최근 달부터 한 달씩 지역을 돌며 받는다
