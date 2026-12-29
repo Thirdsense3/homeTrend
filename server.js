@@ -110,7 +110,7 @@ const routes = [
       ]);
       out[r.code] = { stock: stockData.regions[r.code], ma: [], apts: {} };
       if ([...t, ...j].some((m) => !m)) { missing.push(r.code); continue; }
-      const trades = t.flat(), rents = j.flat();
+      const trades = t.flat(), rents = an.linkRents(r.code, j.flat(), trades);
       const found = finder.summarize(an.markBulk([...trades, ...(cur || [])]).filter((x) => !x.bulk), finder.fromDate(yms));
       Object.assign(out[r.code], score.regionRow(an.regionSummary(yms, trades, rents)), { apts: score.aptRows(yms, trades, rents, score.keysOf(found)) });
     }

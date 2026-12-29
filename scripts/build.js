@@ -148,7 +148,7 @@ function write(rel, data) {
     const [tradeMonths, rentMonths] = [await fetchAll('trade', r.code, [...yms, partialYm]), await fetchAll('rent', r.code, [...yms, partialYm])];
     // all: 이번 달 포함 (이력·변화·지역 데이터 파일), trades: 완성된 달까지 (지표·예측). 지표 쪽 실패 판정도 완성된 달만 본다
     const all = tradeMonths.flatMap((m) => m.rows), trades = all.filter((t) => !isPartial(t));
-    const allRents = rentMonths.flatMap((m) => m.rows), rents = allRents.filter((t) => !isPartial(t));
+    const allRents = an.linkRents(r.code, rentMonths.flatMap((m) => m.rows), all), rents = allRents.filter((t) => !isPartial(t));
     for (const m of rentMonths) if (m.ok && lacksLease(m.ym, m.rows)) leaseStale.push({ code: r.code, ym: m.ym });
     for (const m of rentMonths.slice(-7, -1)) for (const t of m.rows) if (an.isJeonse(t)) leaseCount[t.lease || '']++;
     const failed = failures.some((f) => f.code === r.code && f.ym !== partialYm);
@@ -158,7 +158,7 @@ function write(rel, data) {
     // 지역 데이터 파일에는 차트용 과거 달을 앞에 붙인다. 화면의 지역 지표는 고른 기간으로 계산하고, 개요 지표는 아래 yms로만 계산한다
     const older = await olderMonths(r.code);
     olderCovered[r.code] = older.yms.length;
-    bytes += write(`data/region/${r.code}.json`, pack([...older.yms, ...yms], [...older.trades, ...all], [...older.rents, ...allRents]));
+    bytes += write(`data/region/${r.code}.json`, pack([...older.yms, ...yms], [...older.trades, ...all], [...an.linkRents(r.code, older.rents, all), ...allRents]));
     search[r.code] = an.searchEntries(trades);
     // 단지 찾기 요약 (로드맵 24번): 최근 6개월 + 이번 달 매매. 일괄 거래는 다른 지표처럼 뺀다
     finderRegions[r.code] = finder.summarize(an.markBulk(all).filter((t) => !t.bulk), finderFrom);

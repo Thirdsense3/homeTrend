@@ -116,6 +116,24 @@ test('이전 배포의 분리된 원본도 복원 과정에서 대표 단지와 
   assert.equal(raw.trades[0].area,68.13);
 });
 
+test('지번이 없는 전세도 매매로 확인되면 대표 단지에 이어지고, 같은 이름의 다른 단지가 있으면 잇지 않는다', () => {
+  const { jibun, ...rent } = { ...row('한신', 84.87), deposit: 40000, monthly: 0 };
+  const other = { ...rent, apt: '한진임대아파트(301동)(609-1)' };
+  const trades = an.normalizeRows('11290', [row('한진(609-1)', 59.58)]);
+  const [a, b] = an.linkRents('11290', [rent, other], trades);
+  assert.deepEqual([an.aptKey(a), a.sourceApt, a.jibun], ['돈암동|한신한진', '한신', '609-1']);
+  assert.equal(b, other);
+  assert.equal(an.linkRents('11290', [rent], [])[0], rent); // 매매에 대표 단지가 없으면 확인할 수 없다
+  assert.equal(an.linkRents('11290', [rent], [...trades, { ...row('한신', 84.87), jibun: '1-1' }])[0], rent);
+  assert.equal(an.linkRents('11290', [{ ...rent, jibun: '1-1' }], trades)[0].apt, '한신');
+
+  // 잇지 않은 채 배포된 지역 파일도 화면에서 잇고, 전세에서 저장한 옛 이름의 관심단지도 대표 단지로 찾는다
+  const { unpack, watch } = browserData({ 'homeTrend.watch': JSON.stringify([{ code: '11290', key: '돈암동|한신', name: '한신' }]) });
+  const raw = unpack(pack(['202601'], trades, [rent]), 36, '11290');
+  assert.deepEqual([an.aptKey(raw.rents[0]), raw.rents[0].sourceApt], ['돈암동|한신한진', '한신']);
+  assert.equal(watch.list()[0].key, '돈암동|한신한진');
+});
+
 test('모든 검증 카탈로그 항목은 구역 내 원본 별칭을 연결하고 다른 지번은 유지한다', () => {
   const aliases = require('../lib/complexes');
   assert.ok(aliases.length > 1);

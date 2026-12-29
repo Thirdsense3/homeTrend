@@ -105,7 +105,10 @@ function unpack(p, months, code) {
   const from = Number(yms[0] + '01');
   const apts = p.apts;
   // 조회 기간 밖 단지도 포함해 옛 링크와 관심단지의 주소를 확인한다.
-  (state.complexes ||= {})[code] = apts.map(([dong, apt, built, jibun]) => ({ dong, apt, jibun }));
+  // 전세에만 나오는 옛 이름은 대표 단지로 잇는다 (빌드에서 이미 이은 파일이면 그대로)
+  const known = apts.map(([dong, apt, built, jibun]) => ({ dong, apt, jibun }));
+  (state.complexes ||= {})[code] = A.linkRents(code, known, known);
+  const link = (rows) => A.linkRents(code, A.normalizeRows(code, rows), known);
   // firstSeen: 이 거래를 처음 확인한 데이터 빌드 번호 (0 = 이력을 쌓기 전부터 있던 거래)
   // 조회 기간(완성된 달) 뒤의 거래는 이번 달(신고 진행 중) 거래다. 지표·차트에 섞이지 않게 partial로 따로 둔다
   const to = Number(p.yms[p.yms.length - 1] + '31');
@@ -123,7 +126,7 @@ function unpack(p, months, code) {
     lease: lease === 1 ? '신규' : lease >= 2 ? '갱신' : '', renewRight: lease === 3, prev: prev || 0,
   }));
   const rents = rentRows.filter((r) => !r.partial), partialRents = rentRows.filter((r) => r.partial);
-  return { yms, trades: A.normalizeRows(code, trades), partial: A.normalizeRows(code, partial), rents: A.normalizeRows(code, rents), partialRents: A.normalizeRows(code, partialRents) };
+  return { yms, trades: A.normalizeRows(code, trades), partial: A.normalizeRows(code, partial), rents: link(rents), partialRents: link(partialRents) };
 }
 // 지역 원본은 한 번 받아 메모리에 두고, 지역·단지 화면 모두 여기서 계산
 async function getRaw(code, months) {
