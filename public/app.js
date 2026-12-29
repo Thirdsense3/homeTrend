@@ -532,7 +532,7 @@ const sync = {
     if (changed) this.setLocal(next);
     this.schedule();
     if (changed && location.hash.startsWith('#/watch')) route();
-    if (changed && document.getElementById('mine')) renderMine(state.routeId); // 첫 화면이면 내 후보만 다시 그린다
+    if (changed && document.getElementById('mine')) redrawMine(); // 첫 화면
   },
   // 사용자 확인을 기다리는 변경. 이름은 지금(서버 값으로 바뀌기 전) 목록에서 찾아 둔다
   hold(reason, changes, c) {
@@ -1589,10 +1589,14 @@ const MINE_ROWS = 6; // 펼치지 않고 보여 줄 단지 수. 시장 요약이
 function mineList() {
   const { band, items } = cmpStore.get();
   const all = new Map();
-  for (const x of items) all.set(`${x.code}:${x.key}`, { code: x.code, key: x.key, name: x.key.split('|').slice(1).join('|'), area: x.area || undefined, band, cmp: true });
+  for (const x of items) {
+    const key = A.canonicalKey(x.code, x.key, state.complexes?.[x.code]);
+    all.set(`${x.code}:${key}`, { code: x.code, key, name: key.split('|').slice(1).join('|'), area: x.area || undefined, band, cmp: true });
+  }
+  // 둘 다에 있으면 관심단지 화면과 숫자가 같게 관심 평형을 따른다 (비교에서 고른 평형은 쓰지 않는다)
   for (const w of watch.list()) {
-    const id = `${w.code}:${w.key}`, c = all.get(id);
-    all.set(id, { ...c, ...w, area: w.area || c?.area, watchArea: w.area, watched: true });
+    const id = `${w.code}:${w.key}`;
+    all.set(id, { ...w, area: w.area, cmp: all.has(id), watched: true });
   }
   return [...all.values()].filter((x) => regionOf(x.code));
 }
@@ -1611,7 +1615,7 @@ async function renderMine(id) {
   if (!el) return;
   const draw = (state.mineDraw = (state.mineDraw || 0) + 1);
   const gone = () => isStale(id) || draw !== state.mineDraw; // 다른 화면으로 갔거나 동기화로 목록이 바뀌어 다시 그림
-  const list = mineList();
+  const list = mineList(), ids = (l) => l.map((x) => `${x.code}:${x.key}`).join();
   if (!list.length) { el.innerHTML = ''; return; }
   const J = isJ(), no = state.meta.buildNo;
   const nCmp = list.filter((x) => x.cmp).length, nWatch = list.filter((x) => x.watched).length;
@@ -1623,18 +1627,24 @@ async function renderMine(id) {
     ${list.length > MINE_ROWS ? `<details><summary>${list.length - MINE_ROWS}곳 더 보기<span id="mineMore"></span></summary><ul class="mine-list">${list.slice(MINE_ROWS).map((x, i) => row(x, i + MINE_ROWS)).join('')}</ul></details>` : ''}
   </section>`;
   const freshOf = new Map(); // 새로 확인된 거래가 있는 관심단지의 순번 → 거래 수
+  // 새 거래가 있음을 한 번 알린다. 동기화 등으로 같은 내용을 다시 그릴 때는 보내지 않는다
+  const report = () => {
+    const p = { b: buildId(), c: freshOf.size, t: [...freshOf.values()].reduce((a, b) => a + b, 0) };
+    if (!p.c || state.mineReported === JSON.stringify(p)) return;
+    state.mineReported = JSON.stringify(p);
+    metrics.track('watch_change_available', p);
+  };
   el.querySelector('.mine').addEventListener('click', (e) => {
     const a = e.target.closest('[data-mine]');
     if (!a) return;
     const i = +a.dataset.mine, x = list[i];
-    if (freshOf.has(i)) metrics.track('watch_change_open', { b: buildId(), t: freshOf.get(i) });
-    if (a.dataset.area && !x.watchArea) state.aptArea = { ...(state.aptArea || {}), [`${x.code}:${x.key}`]: a.dataset.area }; // 여기서 본 평형으로 단지 화면을 연다 (관심 평형은 단지 화면이 알아서 고른다)
+    if (freshOf.has(i)) { report(); metrics.track('watch_change_open', { b: buildId(), t: freshOf.get(i) }); } // 다른 지역을 받는 중에 눌러도 '있음'이 먼저 가게
+    if (a.dataset.area) state.aptArea = { ...(state.aptArea || {}), [`${x.code}:${x.key}`]: (x.watched && x.area) || a.dataset.area }; // 여기서 본 평형으로 단지 화면을 연다
   });
   const fill = (x, i, d, recent) => {
     const a = el.querySelector(`[data-mine="${i}"]`);
     const since = x.checked ?? no;
-    const w = { ...x, area: x.watchArea }; // 새로 확인된 거래·삭제·급등은 관심단지 화면과 같은 평형으로 센다
-    const events = x.watched && !J ? watchEvents(w, recent, since) : {};
+    const events = x.watched && !J ? watchEvents(x, recent, since) : {};
     const put = (badges, price, sub) => { a.innerHTML = `<span class="mine-top"><b>${esc(x.name)}</b>${badges}<span class="spacer"></span>${price ? `<b class="num">${fmtEok(price)}</b>` : ''}</span><span class="mine-sub muted">${esc(regionShort(x.code))}${sub} ${mineTags(x)}</span>`; };
     if (d.error) { put(watchBadges(events), null, ` · ${esc(d.error)}`); return; }
     if (J) {
@@ -1644,11 +1654,11 @@ async function renderMine(id) {
       return;
     }
     // 비교에 면적 없이 담은 단지는 비교하는 면적대에서 가장 많이 거래된 평형으로 본다
-    const inBand = !x.area && x.cmp && d.areas.find((z) => !z.partialOnly && z.count > 0 && window.Finder.bandOf(Number(z.area)) === x.band);
-    const s = watchSale(w, d, since), p = watchSale({ ...x, area: x.area || inBand?.area }, d, since); // p: 보여 줄 가격
+    const inBand = !x.watched && !x.area && d.areas.find((z) => !z.partialOnly && z.count > 0 && window.Finder.bandOf(Number(z.area)) === x.band);
+    const s = watchSale(inBand ? { ...x, area: inBand.area } : x, d, since);
     if (x.watched && s.fresh.length) freshOf.set(i, s.fresh.length);
-    a.dataset.area = p.main.area;
-    put(x.watched ? watchBadges({ ...s, ...events }) : '', p.recentPrice, ` · ${fmtArea(p.main.area)} · 최근 계약 ${fmtDate(p.last.date)} · <span class="nw">최고가 대비 ${delta(p.recentPrice / p.main.maxPrice - 1)}</span>`);
+    a.dataset.area = s.main.area;
+    put(x.watched ? watchBadges({ ...s, ...events }) : '', s.recentPrice, ` · ${fmtArea(s.main.area)} · 최근 계약 ${fmtDate(s.last.date)} · <span class="nw">최고가 대비 ${delta(s.recentPrice / s.main.maxPrice - 1)}</span>`);
   };
   // 지역 파일이 커서 두 곳씩, 위에 보이는 단지의 지역부터 받는다
   const codes = [...new Set(list.map((x) => x.code))];
@@ -1667,15 +1677,24 @@ async function renderMine(id) {
       if (gone()) return;
     }
   }));
-  if (gone() || !freshOf.size) return;
+  if (gone()) return;
+  // 예전 이름으로 저장된 단지는 지역 데이터를 받아야 대표 이름을 안다 → 달라졌으면 합친 목록으로 다시 그린다
+  if (ids(mineList()) !== ids(list)) { renderMine(id); return; }
   const hidden = [...freshOf.keys()].filter((i) => i >= MINE_ROWS).length;
   if (hidden) document.getElementById('mineMore').innerHTML = ` <span class="tag new">새로 확인 ${hidden}곳</span>`;
-  metrics.track('watch_change_available', { b: buildId(), c: freshOf.size, t: [...freshOf.values()].reduce((a, b) => a + b, 0) });
+  report();
+}
+// 동기화로 목록이 바뀜: 내 후보만 다시 그린다. 후보가 처음 생기거나 모두 없어졌으면 순서와 안내도 달라지므로 화면 전체를 다시 그린다
+function redrawMine() {
+  if (state.mineShown === mineList().length > 0) { renderMine(state.routeId); return; }
+  state.dealSwitch = true; // 같은 화면을 다시 그리는 것이라 화면 조회로 세지 않는다
+  route();
 }
 
 // home: 주소 없이 연 첫 화면. 내 후보가 있으면 내 후보 → 시장 요약 → 새 거래 순서로 보여 준다
 async function viewOverview(group, id, home) {
   const mine = home && mineList().length > 0;
+  if (home) state.mineShown = mine;
   const J = isJ();
   const I = (r) => (J ? jInd(r) : r.ind); // 가격·거래량 지표 (전세 보기는 전세 거래로 계산한 값)
   const cols = J ? OV_J_COLS : OV_COLS, sortKey = J ? 'overviewJ' : 'overview';
