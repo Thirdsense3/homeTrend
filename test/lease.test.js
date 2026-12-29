@@ -32,7 +32,7 @@ test('refetchMonth: 실패하거나 절반 아래로 줄면 받아 둔 것을 �
   try {
     const old = JSON.stringify([1, 2, 3, 4]);
     fs.writeFileSync(file, old);
-    await assert.rejects(molit.refetchMonth('rent', code, '202201', async () => [1]), (e) => e.tooFew === true);
+    await assert.rejects(molit.refetchMonth('rent', code, '202201', async () => [1]), /너무 적습니다/);
     await assert.rejects(molit.refetchMonth('rent', code, '202201', async () => { throw new Error('한도'); }), /한도/);
     assert.strictEqual(fs.readFileSync(file, 'utf8'), old);
     await molit.refetchMonth('rent', code, '202201', async () => [5, 6, 7]);
@@ -83,4 +83,50 @@ test('regionSummary: 신규 계약만 본 전세가율. 구분 없는 계약이 
   assert.deepStrictEqual([ok.fresh, ok.renew, ok.unknown], [54, 54, 12]);
   assert.ok(Math.abs(ok.ratio - 0.6) < 0.001);
   assert.strictEqual(an.regionSummary(yms, sales, rents(8)).indicators.lease.ratio, null);
+});
+
+test('leaseSummary: 월말이면 기간 시작을 그 달 말일로 맞춘다', () => {
+  const rents = [...['02-28', '03-02', '04-01'].map((d) => rent(`2026-${d}`, 2, '신규')), ...['05-01', '05-02', '05-03'].map((d) => rent(`2026-${d}`, 1, '갱신')), rent('2025-12-01', 1, '갱신')];
+  const s = an.leaseSummary(rents, [], '2026-05-31');
+  assert.deepStrictEqual([s.months, s.n], [3, 6]);
+});
+
+test('refillLease: 한 달 실패는 건너뛰고, 한도 초과·연속 실패면 멈추고, 하루 요청 수를 이어서 센다', async () => {
+  const file = path.join(require('os').tmpdir(), `lease-refill-${process.pid}.json`);
+  const list = ['202401', '202403', '202402'].map((ym) => ({ code: '11110', ym }));
+  let calls = 0, seen = [];
+  const run = (refetch, more = {}) => { seen = []; return molit.refillLease(more.list || list, { limit: 100, today: '2026-12-29', file, used: () => calls, down: () => false, refetch: async (k, c, ym) => { calls++; seen.push(ym); await refetch(ym); }, ...more }); };
+  try {
+    let r = await run((ym) => { if (ym === '202403') throw new Error('형식'); });
+    assert.deepStrictEqual([seen, r.fetched, r.left, r.stopped, r.calls], [['202403', '202402', '202401'], 2, 1, null, 3]);
+    r = await run(() => {}, { limit: 4 }); // 같은 날 다시 빌드: 앞의 3회를 센다
+    assert.deepStrictEqual([r.fetched, r.calls], [1, 4]);
+    r = await run(() => {}, { limit: 4, today: '2026-12-30' });
+    assert.strictEqual(r.fetched, 3);
+    r = await run(() => { throw Object.assign(new Error('한도'), { quota: true }); });
+    assert.deepStrictEqual([seen.length, r.stopped], [1, '한도']);
+    r = await run(() => { throw new Error('형식'); }, { list: Array.from({ length: 9 }, (_, i) => ({ code: '11110', ym: `20240${i + 1}` })) });
+    assert.strictEqual(seen.length, 5);
+  } finally { fs.rmSync(file, { force: true }); }
+});
+
+test('fetchMonth strict: 전체 건수를 다 받기 전에 빈 페이지가 오면 실패, 일일 한도(22)는 429여도 바로 멈춘다', async () => {
+  const conn = require('../lib/connection'), saved = conn.get, key = process.env.MOLIT_API_KEY;
+  const id = require.resolve('../lib/molit');
+  process.env.MOLIT_API_KEY = 'test';
+  delete require.cache[id];
+  let n = 0, reply;
+  conn.get = async () => { n++; return reply(n); };
+  try {
+    const m = require('../lib/molit');
+    const item = '<item><aptNm>가</aptNm><deposit>1</deposit></item>';
+    reply = (k) => ({ status: 200, body: `<resultCode>000</resultCode>${k === 1 ? item : ''}<totalCount>2</totalCount>` });
+    await assert.rejects(m.fetchMonth('rent', '11110', '202401', { strict: true }), /2건 중 1건/);
+    n = 0; reply = () => ({ status: 429, body: '<returnReasonCode>22</returnReasonCode>' });
+    await assert.rejects(m.fetchMonth('rent', '11110', '202401'), (e) => e.quota === true);
+    assert.strictEqual(n, 1);
+  } finally {
+    conn.get = saved; delete require.cache[id];
+    if (key === undefined) delete process.env.MOLIT_API_KEY; else process.env.MOLIT_API_KEY = key;
+  }
 });

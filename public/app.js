@@ -1074,6 +1074,8 @@ function aptChart(sel, allTrades, allJeonse, L = '매매', pols = []) {
     anchorLine = anchor ? line.createPriceLine({ price: anchor.y, color: css('--ink-2'), lineWidth: 1, lineStyle: LWC.LineStyle.Dashed, axisLabelVisible: true, title: '기준' }) : null;
     focus('anchorId', anchor ? anchor.id : -1);
   };
+  // 필터로 숨긴 거래는 비교 기준에서도 뺀다 (점이 없으면 기준을 풀 수도 없다)
+  const dropHiddenAnchor = () => { if (anchor && !shownT.includes(anchor) && !shownJ.includes(anchor)) setAnchor(null); };
   pop.addEventListener('click', (e) => {
     if (e.target.closest('.pop-x')) openCard(null);
     else if (e.target.closest('[data-anchor]') && pinned?.dot) {
@@ -1104,7 +1106,7 @@ function aptChart(sel, allTrades, allJeonse, L = '매매', pols = []) {
   app.querySelectorAll('#apLease button').forEach((btn) => btn.addEventListener('click', () => {
     o.lease = btn.dataset.m;
     app.querySelectorAll('#apLease button').forEach((x) => x.classList.toggle('on', x === btn));
-    apply(); showHead(null);
+    apply(); dropHiddenAnchor(); showHead(null);
     openCard(pinned?.dot && shownT.includes(pinned.dot) ? pinned : null);
   }));
   app.querySelectorAll('#apToggle button').forEach((btn) => btn.addEventListener('click', () => {
@@ -1112,7 +1114,7 @@ function aptChart(sel, allTrades, allJeonse, L = '매매', pols = []) {
     o[k] = !o[k];
     btn.classList.toggle('on', o[k]);
     if (k === 'policy') onRange();
-    apply(); showHead(null);
+    apply(); dropHiddenAnchor(); showHead(null);
     if (pinned?.dot && !(pinned.dot.kind === L ? shownT : shownJ).includes(pinned.dot)) openCard(null);
     else openCard(pinned);
   }));
@@ -2651,10 +2653,16 @@ async function viewApt(code, key, id) {
   function renderJeonseArea(sel) {
     const el = document.getElementById('areaView');
     const jeonse = d.rents.filter((t) => A.areaKey(t.area) === areaSel && A.isJeonse(t));
-    const cur = d.partialRents.filter((t) => A.areaKey(t.area) === areaSel && A.isJeonse(t)); // 이번 달(신고 진행 중): 목록에만
+    const cur = d.partialRents.filter((t) => A.areaKey(t.area) === areaSel && A.isJeonse(t)); // 이번 달(신고 진행 중): 목록과 신규·갱신 비교에만
+    // 일괄 계약은 단지 전체에서 같은 날 몰린 건수로 가린 뒤 이 면적만 남긴다
+    const inArea = (t) => !t.bulk && A.areaKey(t.area) === areaSel;
+    const lease = A.leaseSummary(
+      A.markBulk([...d.rents, ...d.partialRents].filter(A.isJeonse), () => true).filter(inArea),
+      [...d.trades, ...d.partial].filter((t) => inArea(t) && t.kind !== '직거래'));
     if (!jeonse.length) {
       el.innerHTML = cur.length
         ? `<p class="card muted">이 평형은 이번 달(신고 진행 중) 전세 ${cur.length}건만 있어요. ${PARTIAL_HELP}</p>
+          ${leaseCard(lease, areaSel)}
           <div class="card table-wrap"><h2>최근 전세</h2><table><thead><tr><th class="l">계약일</th><th>층</th><th>보증금</th>${LEASE_TH}<th>평당 전세가</th><th class="l">원본 명칭</th></tr></thead><tbody>
             ${cur.slice().reverse().map((t) => `<tr><td class="l">${t.date.slice(2).replace(/-/g, '.')}</td><td>${t.floor}</td><td>${fmtEok(t.deposit)}</td>${leaseCell(t)}<td>${fmtMan(t.deposit / (t.area / PYEONG))}</td><td class="l muted">${partialTag} ${esc(t.sourceApt || t.apt)}</td></tr>`).join('')}
           </tbody></table></div>`
@@ -2668,11 +2676,6 @@ async function viewApt(code, key, id) {
     const max = jeonse.reduce((a, b) => (b.deposit > a.deposit ? b : a));
     const last = jeonse[jeonse.length - 1];
     const dd = (date) => date.slice(2).replace(/-/g, '.');
-    // 일괄 계약은 단지 전체에서 같은 날 몰린 건수로 가린 뒤 이 면적만 남긴다
-    const inArea = (t) => !t.bulk && A.areaKey(t.area) === areaSel;
-    const lease = A.leaseSummary(
-      A.markBulk([...d.rents, ...d.partialRents].filter(A.isJeonse), () => true).filter(inArea),
-      [...d.trades, ...d.partial].filter((t) => inArea(t) && t.kind !== '직거래'));
     el.innerHTML = `
       <p class="muted">${SALE_ONLY_NOTE}</p>
       <div class="kpis">
