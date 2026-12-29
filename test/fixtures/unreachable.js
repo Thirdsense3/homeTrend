@@ -1,5 +1,5 @@
 // connection.test.js가 빌드에 먼저 끼워 넣는 파일. 자료 서버와 시계를 흉내 내고, 저장소의 dist/와 data/cache/ 대신 메모리에 읽고 쓴다
-//   TEST_DOWN: 응답 없이 시간 초과가 되는 주소, TEST_503: 503을 주는 주소, 나머지는 정상 응답(국토부는 달마다 거래 1건)
+//   TEST_DOWN: 응답 없이 시간 초과가 되는 주소, TEST_503: 503을 주는 주소(TEST_503_PATH가 있으면 그 글자가 든 경로만, TEST_503_RECENT=1이면 최근 달만), 나머지는 정상 응답(국토부는 달마다 거래 1건)
 //   TEST_LATE: 몇 번째 요청은 시간 초과 대신 35초 뒤에 응답을 주고, 그 뒤로는 모두 정상 응답, TEST_CACHED=1: 최근 3개월이 아닌 달은 캐시에 있다
 const https = require('https');
 const fs = require('fs');
@@ -19,7 +19,7 @@ const files = new Map();
 const recent = [-1, 0, 1, 2].map((n) => { const d = new Date(start + 9 * 3600e3); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - n, 1)).toISOString().slice(0, 7).replace('-', ''); });
 const lookup = (p) => {
   if (files.has(p)) return files.get(p);
-  const m = p.startsWith(cacheDir) && p.slice(cacheDir.length).match(/^(?:trade|rent)\/\d+\/(\d{6})\.json$/);
+  const m = p.startsWith(cacheDir) && p.slice(cacheDir.length).split(path.sep).join('/').match(/^(?:trade|rent)\/\d+\/(\d{6})\.json$/);
   if (process.env.TEST_CACHED === '1' && m && !recent.includes(m[1])) return '[]';
   throw Object.assign(new Error(`ENOENT: ${p}`), { code: 'ENOENT' });
 };
@@ -34,6 +34,7 @@ const realCopy = fs.copyFileSync;
 fs.copyFileSync = (from, to) => (virtual(to) ? files.set(to, fs.readFileSync(from)) : realCopy(from, to));
 
 const list = (name) => (process.env[name] || '').split(',');
+const refuses = (u) => list('TEST_503').includes(u.hostname) && u.pathname.includes(process.env.TEST_503_PATH || '') && (process.env.TEST_503_RECENT !== '1' || recent.includes(u.searchParams.get('DEAL_YMD')));
 const count = {};
 let recovered = false;
 const xml = (u) => {
@@ -53,7 +54,7 @@ https.get = (url, { timeout }, onResponse) => {
   };
   if (n === Number(process.env.TEST_LATE)) setTimeout(() => { recovered = true; answer(200, xml(u)); }, 35000);
   else if (!recovered && list('TEST_DOWN').includes(u.hostname)) setTimeout(() => req.emit('timeout'), timeout);
-  else setTimeout(() => (list('TEST_503').includes(u.hostname) ? answer(503, 'x') : answer(200, xml(u))), 0);
+  else setTimeout(() => (refuses(u) ? answer(503, 'x') : answer(200, xml(u))), 0);
   return req;
 };
 process.on('exit', () => fs.writeSync(1, `요청 ${JSON.stringify(count)} 파일 ${files.has(path.join(root, 'dist', 'index.html')) ? '완성' : '미완성'}\n`));

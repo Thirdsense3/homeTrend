@@ -91,6 +91,19 @@ test('마지막 시도에서는 부동산원 자료 없이 끝까지 빌드한�
 test('최근 달을 모두 받지 못하면 전체의 5% 이하여도 배포하지 않는다', { timeout: 60000 }, async () => {
   const r = await build({ TEST_503: MOLIT, TEST_CACHED: '1', BUILD_MONTHS: '60', BUILD_HISTORY_MONTHS: '60' });
   assert.equal(r.code, 1, r.out);
-  assert.match(r.out, /새로 받으려던 달의 100%가 실패/);
+  assert.match(r.out, /절반 넘는 지역에서 빠진 달/);
   assert.match(r.out, /실패 312\/6344건/);
+});
+
+test('매매만, 또는 최근 달만 모두 실패해도 배포하지 않는다', { timeout: 60000 }, async () => {
+  const [trade, recent] = await Promise.all([
+    build({ TEST_503: MOLIT, TEST_503_PATH: 'AptTrade', TEST_CACHED: '1', BUILD_MONTHS: '60', BUILD_HISTORY_MONTHS: '60' }),
+    // 캐시가 없어 옛 달은 새로 받아 성공하고 최근 달만 실패한다
+    build({ TEST_503: MOLIT, TEST_503_RECENT: '1', BUILD_MONTHS: '12', BUILD_HISTORY_MONTHS: '12' }),
+  ]);
+  for (const r of [trade, recent]) {
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /절반 넘는 지역에서 빠진 달/);
+  }
+  assert.doesNotMatch(trade.out, /중단합니다.*rent /);
 });

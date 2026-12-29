@@ -6,7 +6,7 @@ require('../lib/env');
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
-const { getMonth, hasMonth, monthRange, currentYm, mode, pool, unreachable, fetchedCount } = require('../lib/data');
+const { getMonth, hasMonth, monthRange, currentYm, mode, pool, unreachable } = require('../lib/data');
 const { UnreachableError, EXIT_UNREACHABLE } = require('../lib/connection');
 const an = require('../lib/analyze');
 const { pack } = require('../lib/pack');
@@ -38,8 +38,8 @@ const BACKFILL_MONTHS = process.env.BACKFILL_MONTHS == null ? 1000 : Number(proc
 // 이 비율 이상 실패하면 배포를 중단해 이전 사이트를 유지
 const MAX_FAIL_RATIO = 0.05;
 // 위 비율은 캐시로 읽은 달까지 세서, 평소 새로 받는 최근 달이 모두 실패해도 5%를 넘지 않을 수 있다.
-// 새로 받으려던 달만 따로 세어 이 비율을 넘게 실패해도 중단한다
-const MAX_FETCH_FAIL_RATIO = 0.5;
+// 그래서 매매·전월세마다 어느 한 달이라도 이 비율 넘는 지역에서 빠지면 중단한다
+const MAX_MONTH_FAIL_RATIO = 0.5;
 // 새 서버에서 다시 시도할 수 있는 빌드인지 (deploy.yml의 마지막 시도가 아닐 때 1).
 // 부동산원만 연결되지 않으면 다시 시도하고, 마지막 시도에서는 부동산원 자료 없이 배포한다
 const CAN_RETRY = process.env.BUILD_CAN_RETRY === '1';
@@ -293,8 +293,6 @@ function write(rel, data) {
     const covered = Object.values(olderCovered);
     console.log(`과거 자료: 지역별 ${Math.min(...covered)}~${Math.max(...covered)}/${olderYms.length}개월 반영`);
   }
-  // 새로 받으려던 달 중 실패한 비율. 아래 과거 자료 받기를 세지 않도록 여기서 구한다
-  const fetchFailRatio = failures.length / ((fetchedCount() + failures.length) || 1);
   // 과거 자료 받아 두기 (다음 빌드부터 차트에 반영). 사이트 파일은 이미 다 썼으니 여기서 실패해도 배포에는 영향이 없다.
   // 실패는 배포 중단 판정(failures)에 넣지 않는다. 한도 초과 등으로 한 번이라도 실패하면 오늘은 그만 받는다
   if (mode() === 'live' && BACKFILL_MONTHS > 0 && olderYms.length) {
@@ -321,8 +319,11 @@ function write(rel, data) {
     console.log(`과거 자료 받기: ${fetched}개월 (${Math.round((Date.now() - started) / 60000)}분)${stopped ? ` · 중단 (${stopped})` : ''}`);
   }
   failures.slice(0, 20).forEach((f) => console.warn(`  [실패] ${f.code} ${f.kind} ${f.ym}: ${f.error}`));
-  if (fetchFailRatio > MAX_FETCH_FAIL_RATIO) {
-    console.error(`새로 받으려던 달의 ${(fetchFailRatio * 100).toFixed(0)}%가 실패해 빌드를 중단합니다 (이전 배포 유지).`);
+  const byMonth = {};
+  for (const f of failures) { const k = `${f.kind} ${f.ym}`; byMonth[k] = (byMonth[k] || 0) + 1; }
+  const lost = Object.entries(byMonth).filter(([, n]) => n > regions.length * MAX_MONTH_FAIL_RATIO);
+  if (lost.length) {
+    console.error(`절반 넘는 지역에서 빠진 달이 있어 빌드를 중단합니다 (이전 배포 유지): ${lost.map(([k, n]) => `${k} (${n}곳)`).join(', ')}`);
     process.exit(1);
   }
   if (failures.length > total * MAX_FAIL_RATIO) {
