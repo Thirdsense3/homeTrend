@@ -538,6 +538,7 @@ const sync = {
     this.schedule();
     if (changed && location.hash.startsWith('#/watch')) route();
     if (changed && document.getElementById('mine')) redrawMine(); // 첫 화면
+    if (changed) { state.idx.redraw?.(); state.redrawPolicy?.(); } // 좋아요·관심단지로 지역을 고르는 곳
   },
   // 사용자 확인을 기다리는 변경. 이름은 지금(서버 값으로 바뀌기 전) 목록에서 찾아 둔다
   hold(reason, changes, c) {
@@ -1153,7 +1154,7 @@ function aptChart(sel, allTrades, allJeonse, L = '매매', pols = [], { half = n
     btn.classList.toggle('on', o[k]);
     if (k === 'policy') onRange();
     if (k === 'band') band?.applyOptions({ visible: o.band });
-    if (k === 'budget') drawBudget();
+    if (k === 'budget') { drawBudget(); app.querySelectorAll('.budget-text').forEach((x) => { x.hidden = !o.budget; }); }
     apply(); dropHiddenAnchor(); showHead(null);
     if (pinned?.dot && !(pinned.dot.kind === L ? shownT : shownJ).includes(pinned.dot)) openCard(null);
     else openCard(pinned);
@@ -1801,6 +1802,8 @@ async function viewOverview(group, id, home) {
   };
   const render = () => {
     const rows = visibleRows(), cols = colsNow();
+    // 숨긴 열로 정렬된 채 두지 않는다. 보기는 매매·전세가 함께 쓰고 정렬은 따로라, 바꿀 때가 아니라 그릴 때 본다
+    if (!cols.some(([k]) => k === state.sort[sortKey][0])) state.sort[sortKey] = ['chg3m', -1];
     app.querySelectorAll('#ovView button').forEach((b) => { const on = !!b.dataset.full === ovFull.on; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
     document.getElementById('ovMore').textContent = ovFull.on ? '' : `분석 보기에서 ${allCols.filter((c) => !cols.includes(c)).map(([, label]) => label.replace(/ \(.+\)/, '')).join(', ')}도 볼 수 있어요.`;
     if (!J) {
@@ -1849,7 +1852,6 @@ async function viewOverview(group, id, home) {
 
   app.querySelectorAll('#ovView button').forEach((b) => b.addEventListener('click', () => {
     ovFull.set(!!b.dataset.full);
-    if (!colsNow().some(([k]) => k === state.sort[sortKey][0])) state.sort[sortKey] = ['chg3m', -1]; // 숨긴 열로 정렬된 채 두지 않는다
     render();
   }));
   indexCard(group, regions, id);
@@ -1976,7 +1978,7 @@ function drawIndex(group, regions, id) {
   const out = [...failed, ...res.skipped];
   const picked = state.idx.codes || regionLikes.list().length || mineList().length; // 직접 골랐거나 내 지역에서 온 것
   body.innerHTML = `<div class="chart-box"><canvas id="idxChart" role="img" aria-label="${esc(`${fmtYm(res.yms[0])}을 100으로 본 ${res.lines.map((l) => `${regionShort(l.code)} ${l.values.at(-1)}`).join(', ')}`)}"></canvas></div>
-    <p class="muted tv-note">${fmtYm(res.yms[0])} = 100 · ${fmtYm(res.yms.at(-1))}까지${mid ? ` · 회색 점선은 ${group} ${mid.n}개 지역의 가운데 값 (${delta(mid.values.at(-1) / 100 - 1)})` : ''}${out.length ? ` · ${out.map((c) => esc(regionShort(c))).join('·')}: 자료가 없거나 모자라 뺐어요` : ''}${picked ? '' : ` · 좋아요한 지역이나 내 후보가 없어, 3개월 동안 많이 오른 ${codes.length}곳을 골랐어요`}</p>`;
+    <p class="muted tv-note">${fmtYm(res.yms[0])} = 100 · ${fmtYm(res.yms.at(-1))}까지${mid ? ` · 회색 점선은 ${group} ${mid.n}개 지역의 가운데 값 (${delta(mid.values.at(-1) / 100 - 1)})` : ''}${out.length ? ` · ${out.map((c) => esc(regionShort(c))).join('·')}: 자료가 없거나 모자라 뺐어요` : ''}${picked ? '' : ` · 좋아요한 지역이나 내 후보가 없어, 3개월 변화율이 높은 ${codes.length}곳을 골랐어요`}</p>`;
   const muted = css('--muted');
   const name = (c) => regionShort(c);
   const lines = res.lines.map((l) => ({ label: name(l.code), data: l.values, borderColor: color(l.code), backgroundColor: color(l.code), borderWidth: 2, pointRadius: 0, tension: 0.25, spanGaps: true }));
@@ -2785,9 +2787,9 @@ const BUDGET_WHY = {
   low: '<a href="#/me">내 조건</a>의 자금으로는 살 수 있는 가격이 나오지 않아 예산선을 그리지 않았어요.',
   scope: '예산선은 집이 없는 사람이 직접 살 집을 살 때만 계산해요. <a href="#/me">내 조건</a>의 주택 수와 실거주를 확인하거나, <a href="#/find">단지 찾기</a>에 예산을 직접 넣어 주세요.',
 };
-const budgetText = (b) => (!b ? '' : `<p class="muted tv-note">${b.why ? BUDGET_WHY[b.why] : `${b.typed ? `${b.name} ${fmtEok(b.price)}은 <a href="#/find">단지 찾기</a>에 직접 넣은 값이에요.` : `${b.name} ${fmtEok(b.price)}은 <a href="#/me">내 조건</a>으로 계산한 최대 매수 가능가예요.${b.noIncome ? ' 소득이 비어 있어 소득 기준(DSR)을 빼고 계산했어요.' : ''} 참고값이에요.`}${b.near ? '' : ' 이 단지 거래 가격과 차이가 커서 차트에는 선을 그리지 않았어요.'}`}</p>`);
+const budgetText = (b) => (!b ? '' : `<p class="muted tv-note${b.why ? '' : ' budget-text'}"${b.why || state.ap.budget ? '' : ' hidden'}>${b.why ? BUDGET_WHY[b.why] : `${b.typed ? `${b.name} ${fmtEok(b.price)}은 <a href="#/find">단지 찾기</a>에 직접 넣은 값이에요.` : `${b.name} ${fmtEok(b.price)}은 <a href="#/me">내 조건</a>으로 계산한 최대 매수 가능가예요 (단지 찾기처럼 1천만 원 단위로 내림).${b.noIncome ? ' 소득이 비어 있어 소득 기준(DSR)을 빼고 계산했어요.' : ''} 참고값이에요.`}${b.near ? '' : ' 이 단지 거래 가격과 차이가 커서 차트에는 선을 그리지 않았어요.'}`}</p>`);
 const halfChip = (color) => `<button data-s="band" class="${state.ap.band ? 'on' : ''}" title="눌러서 켜고 끄기"><i class="band" style="background:${css(color)}"></i>최근 거래의 가운데 50%</button>`;
-const halfText = (h, L) => `지난달까지 ${h.months}개월 동안 ${L} ${h.n}건의 가운데 50%는 <b>${h.lo === h.hi ? fmtEok(h.lo) : `${fmtEok(h.lo)} ~ ${fmtEok(h.hi)}`}</b>예요${L === '매매' ? ' (직거래 제외)' : ''}.`;
+const halfText = (h, L) => `지난달까지 ${h.months}개월 동안 ${L} ${h.n}건의 가운데 50%는 <b>${h.lo === h.hi ? fmtEok(h.lo) : `${fmtEok(h.lo)} ~ ${fmtEok(h.hi)}`}</b>예요${L === '매매' ? ' (직거래 제외, 1~3층 포함)' : ' (신규·갱신과 1~3층 모두 포함)'}.`;
 async function viewApt(code, key, id) {
   const region = requireRegion(code);
   const opts = monthOpts(APT_MONTHS);
@@ -2937,12 +2939,12 @@ async function viewApt(code, key, id) {
             <button data-s="jeonse" class="${state.ap.jeonse ? 'on' : ''}" title="눌러서 켜고 끄기"><i class="dot" style="background:${css('--series-2')}"></i><span id="apJKind">${state.ap.mode === 'dots' ? '전세 실거래·이동평균' : '전세 월봉·이동평균'}</span></button>
             <button data-s="low" class="${state.ap.low ? 'on' : ''}" title="저층(1~3층·지하)은 시세보다 낮게 거래되는 경우가 많아요. 눌러서 켜고 끄기">1~3층 포함</button>
             ${half ? halfChip('--series-1') : ''}
-            ${budget?.near ? `<button data-s="budget" class="${state.ap.budget ? 'on' : ''}" title="눌러서 켜고 끄기"><i class="dash"></i>${budget.name}</button>` : ''}
+            ${budget?.price ? `<button data-s="budget" class="${state.ap.budget ? 'on' : ''}" title="눌러서 켜고 끄기 (아래 금액도 함께 숨겨요)"><i class="dash"></i>${budget.name}</button>` : ''}
             ${pols.length ? policyChip(state.ap.policy) : ''}
           </div>
         </div>
         <div class="tv-stage"><div class="tv-box" id="ap"></div><div class="tv-pop" id="apPop" hidden></div></div>
-        ${half ? `<p class="tv-note">${halfText(half, '매매')}${budget?.price ? ` 이 가운데 ${budget.name} ${fmtEok(budget.price)} 이하로 체결된 거래는 <b>${half.prices.filter((p) => p <= budget.price).length}건</b>이에요.` : ''} <span class="muted">지난 거래이고 지금 나온 매물이 아니에요.</span></p>` : ''}
+        ${half ? `<p class="tv-note">${halfText(half, '매매')}${budget?.price ? `<span class="budget-text"${state.ap.budget ? '' : ' hidden'}> 이 가운데 ${budget.name} ${fmtEok(budget.price)} 이하로 체결된 거래는 <b>${half.prices.filter((p) => p <= budget.price).length}건</b>이에요.</span>` : ''} <span class="muted">지난 거래이고 지금 나온 매물이 아니에요.</span></p>` : ''}
         ${budgetText(budget)}
         <p class="muted tv-note">점이나 월봉을 누르면 상세 정보가 나와요 · <span class="up">빨간 테두리</span> = 신고가${cur.length ? ` · 이번 달 거래 ${cur.length}건은 신고 진행 중이라 차트·시세에 넣지 않았어요 (아래 최근 매매에 표시)` : ''}${pols.length ? policyNote(code) : ''}</p>
       </div>
@@ -3140,7 +3142,7 @@ async function viewPolicy(code, id) {
   if (!data) { app.innerHTML = '<div class="card err">정책 자료를 불러오지 못했습니다.</div>'; return; }
   const all = (region ? policyFor(code) : data.items).slice().sort((a, b) => b.announced.localeCompare(a.announced) || a.id.localeCompare(b.id));
   // 내 지역: 좋아요한 지역과 관심단지·비교 후보가 있는 지역 (로드맵 18번). 지역을 고른 화면에는 필요 없다
-  const mine = region ? [] : [...new Set([...regionLikes.list(), ...mineList().map((x) => x.code)])].filter(regionOf);
+  const mineNow = () => (region ? [] : [...new Set([...regionLikes.list(), ...mineList().map((x) => x.code)])].filter(regionOf));
   const cats = POLICY_CATEGORIES.filter((c) => all.some((p) => p.category === c));
   app.innerHTML = `
     ${region ? `<div class="crumb"><a href="#/r/${code}">${esc(region.name)}</a> ›</div>` : ''}
@@ -3149,10 +3151,12 @@ async function viewPolicy(code, id) {
     </div>
     <p class="lead">주택 대출·규제지역·토지거래허가·세제·공급 정책의 발표일과 원문이에요. ${POLICY_NOTE}</p>
     <div class="row" style="margin-bottom:12px"><div class="seg" id="polCat"><button data-c="" class="on">전체</button>${cats.map((c) => `<button data-c="${esc(c)}">${esc(c)}</button>`).join('')}</div>
-      ${mine.length ? `<label class="muted"><input type="checkbox" id="polMine" ${state.polMine ? 'checked' : ''}> 내 지역만 (${mine.length > 4 ? `${mine.slice(0, 3).map((c) => esc(regionShort(c))).join('·')} 외 ${mine.length - 3}곳` : mine.map((c) => esc(regionShort(c))).join('·')})</label>` : ''}</div>
+      <span id="polMineBox"></span></div>
     <div class="card"><ol class="timeline" id="polList"></ol></div>
     <p class="muted" style="font-size:12px">마지막 수정 ${fullDate(data.updated)} · 지역·단지 차트의 <span class="pol-mark">▼</span>는 발표한 달이에요. 해제·변경된 정책도 지우지 않고 남겨요. 빠졌거나 틀린 내용은 <a href="https://github.com/Thirdsense3/homeTrend/issues" target="_blank" rel="noopener">GitHub 이슈</a>로 알려 주세요.</p>`;
   const render = (cat) => {
+    const mine = mineNow();
+    document.getElementById('polMineBox').innerHTML = mine.length ? `<label class="muted"><input type="checkbox" id="polMine" ${state.polMine ? 'checked' : ''}> 내 지역만 (${mine.length > 4 ? `${mine.slice(0, 3).map((c) => esc(regionShort(c))).join('·')} 외 ${mine.length - 3}곳` : mine.map((c) => esc(regionShort(c))).join('·')})</label>` : '';
     const list = all.filter((p) => (!cat || p.category === cat) && (!mine.length || !state.polMine || mine.some((c) => policyApplies(p, c))));
     let year = '';
     document.getElementById('polList').innerHTML = list.map((p) => {
@@ -3173,7 +3177,9 @@ async function viewPolicy(code, id) {
     app.querySelectorAll('#polCat button').forEach((x) => x.classList.toggle('on', x === btn));
     render(btn.dataset.c);
   }));
-  document.getElementById('polMine')?.addEventListener('change', (e) => { state.polMine = e.target.checked; render(app.querySelector('#polCat .on').dataset.c); });
+  const again = () => render(app.querySelector('#polCat .on').dataset.c);
+  document.getElementById('polMineBox').addEventListener('change', (e) => { state.polMine = e.target.checked; again(); document.getElementById('polMine')?.focus(); });
+  state.redrawPolicy = () => { if (!isStale(id)) again(); }; // 다른 기기의 관심 목록을 받으면 다시 거른다
   document.getElementById('polRegion').addEventListener('change', (e) => { location.hash = e.target.value ? `#/policy/${e.target.value}` : '#/policy'; });
   render('');
 }

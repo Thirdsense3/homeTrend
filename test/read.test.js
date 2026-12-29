@@ -25,6 +25,15 @@ test('중간에 빈 달은 0이 아니라 빈 값이다', () => {
   assert.deepEqual(A.rebase([{ code: 'a', points: pts([100, null, 120]) }], 0).lines[0].values, [100, null, 120]);
 });
 
+test('시작 달 뒤로 견줄 값이 모자란 지역은 빼고 시작 달을 다시 정한다', () => {
+  const r = A.rebase([{ code: 'a', points: pts([100, 110, null]) }, { code: 'b', points: pts([null, 100, 110]) }], 0);
+  assert.deepEqual(r, { yms: ['202602', '202603'], lines: [{ code: 'b', values: [100, 110] }], skipped: ['a'] });
+});
+
+test('마지막 달에 값이 있는 지역이 없으면 묶음 중간값을 내지 않는다', () => {
+  assert.equal(A.rebaseMedian([{ code: 'a', points: pts([100, 110, null]) }], ['202601', '202602', '202603']), null);
+});
+
 test('묶음 중간값은 시작 달에 값이 있는 지역만 센다', () => {
   const list = [pts([100, 110]), pts([100, 120]), pts([10, 15]), pts([null, 999])].map((points, i) => ({ code: String(i), points }));
   assert.deepEqual(A.rebaseMedian(list, ['202601', '202602']), { n: 3, values: [100, 120] });
