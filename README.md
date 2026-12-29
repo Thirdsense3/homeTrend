@@ -170,7 +170,8 @@ node scripts/evaluate-candidates.js dist/data 60
 - 저장소 Secrets에 `MOLIT_API_KEY`가 필요해요: `grep '^MOLIT_API_KEY=' .env | cut -d= -f2- | gh secret set MOLIT_API_KEY`
 - 선택: `ECOS_API_KEY`, `REB_API_KEY` (`gh secret set ECOS_API_KEY` 등). 없거나 실패해도 실거래 배포는 그대로 진행돼요
 - 받은 원본 데이터(거래 이력)는 S3에 보관해서 매일 최근 자료만 다시 받아요. Pages 배포가 성공한 빌드만 확정해 다음 빌드가 이어 받아요. 설정은 [infra/README.md](infra/README.md), 저장소 변수 `HISTORY_BUCKET`이 없으면 예전처럼 Actions 캐시를 써요
-- 첫 실행은 5년치 전체라 1~2시간 걸려요. 일일 호출 한도에 걸리면 다음 날 이어 받고, 실패가 5%를 넘으면 이전 사이트를 그대로 둬요
+- 배포용 서버에 따라 국토부·부동산원에 연결되지 않을 때가 있어요. 그러면 1~3분 안에 멈추고 새 서버에서 다시 시도해요(모두 3번, `lib/connection.js`). 국토부에 끝내 연결되지 않으면 이전 사이트를 그대로 두고, 부동산원만 안 되면 마지막 시도에서 부동산원 자료 없이 배포해요
+- 첫 실행은 5년치 전체라 1~2시간 걸려요. 일일 호출 한도에 걸리면 다음 날 이어 받고, 실패가 5%를 넘거나 어느 한 달이라도 절반 넘는 지역에서 받지 못하면 이전 사이트를 그대로 둬요
 - 차트용 과거 자료(`BUILD_HISTORY_MONTHS`, 기본 120개월)는 사이트 파일을 다 만든 뒤 빌드마다 최대 `BACKFILL_MONTHS`(기본 1,000)개의 지역·월만 새로 받아요. 52개 지역의 5년치(약 3,100개)는 3~4일에 나눠 받고, 받는 동안 지역 화면에 어디부터 있는지 표시해요. 한도에 걸리면 그날은 그만 받고, 이 실패는 배포 중단 판정에 넣지 않아요
 
 로컬에서 정적 빌드만 확인: `BUILD_MONTHS=36 npm run build` → `dist/`

@@ -18,91 +18,37 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # 서버(러너)에 따라 국토부·부동산원에 연결되지 않을 때가 있다. 연결되지 않으면 1~3분 안에 멈추고 새 서버에서 다시 시도한다 (모두 3번).
+  # 마지막 시도에서도 국토부에 연결되지 않으면 실패로 끝나고 이전 사이트를 유지한다. 다른 이유로 실패하면 다시 시도하지 않는다
   build:
-    runs-on: ubuntu-latest
-    # 첫 실행은 5년치 전체를 받느라 1~2시간 걸릴 수 있음. 이후엔 최근 2개월만 갱신
-    timeout-minutes: 300
-    steps:
-      - uses: actions/checkout@v4
+    uses: ./.github/workflows/build.yml
+    with:
+      can_retry: true
+    secrets: inherit
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
+  build-2:
+    needs: build
+    if: needs.build.outputs.unreachable == 'true'
+    uses: ./.github/workflows/build.yml
+    with:
+      can_retry: true
+    secrets: inherit
 
-      - name: API 키 확인
-        env:
-          MOLIT_API_KEY: ${{ secrets.MOLIT_API_KEY }}
-        run: |
-          if [ -z "$MOLIT_API_KEY" ]; then
-            echo "::error::저장소 Secrets에 MOLIT_API_KEY가 없습니다 (Settings → Secrets and variables → Actions)"
-            exit 1
-          fi
-
-      # 거래 이력(원본 캐시)은 S3에 보관한다 (infra/README.md). 저장소 변수 HISTORY_BUCKET이 없으면 예전처럼 Actions 캐시만 사용
-      - name: AWS 인증 (빌드 역할)
-        if: vars.HISTORY_BUCKET != ''
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ vars.AWS_BUILD_ROLE_ARN }}
-          aws-region: ap-northeast-2
-
-      # 마지막 확정 빌드의 이력 복원. 읽지 못하면 빌드를 멈춰 이력을 새로 만들거나 덮어쓰지 않는다
-      - name: 이력 복원 (S3)
-        id: history
-        if: vars.HISTORY_BUCKET != ''
-        env:
-          HISTORY_BUCKET: ${{ vars.HISTORY_BUCKET }}
-        run: node scripts/history.js restore
-
-      # S3를 쓰지 않거나, S3에 확정된 이력이 아직 없을 때(첫 이전) 지난 실행의 Actions 캐시에서 시작
-      - name: 데이터 캐시 복원
-        if: vars.HISTORY_BUCKET == '' || steps.history.outputs.bootstrap == 'true'
-        uses: actions/cache/restore@v4
-        with:
-          path: data/cache
-          key: molit-${{ github.run_id }}
-          restore-keys: molit-
-
-      - name: 빌드
-        env:
-          MOLIT_API_KEY: ${{ secrets.MOLIT_API_KEY }}
-          ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }} # 선택: 없으면 금리·심리 지표만 빠짐
-          REB_API_KEY: ${{ secrets.REB_API_KEY }} # 선택: 없으면 부동산원 주간지수·매입자 거주지만 빠짐
-          BUILD_MONTHS: 60
-          BUILD_HISTORY_MONTHS: 120 # 차트용 과거 자료. 지표는 BUILD_MONTHS로 계산하고, 과거 달은 빌드마다 조금씩 받아 둔다
-          API_URL: ${{ vars.API_URL }} # 선택: 방문 측정 API (infra/README.md). 없으면 측정하지 않음
-        run: node scripts/build.js
-
-      # 빌드가 1시간(역할 세션 최대 길이)을 넘길 수 있어 저장 직전에 인증을 다시 받는다
-      - name: AWS 인증 갱신 (빌드 역할)
-        if: vars.HISTORY_BUCKET != ''
-        uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ vars.AWS_BUILD_ROLE_ARN }}
-          aws-region: ap-northeast-2
-
-      # 이 빌드의 스냅샷. 배포가 성공해 확정되기 전까지 다음 빌드는 읽지 않는다
-      - name: 이력 저장 (S3)
-        if: vars.HISTORY_BUCKET != ''
-        env:
-          HISTORY_BUCKET: ${{ vars.HISTORY_BUCKET }}
-        run: node scripts/history.js save --meta dist/data/meta.json
-
-      # 빌드가 실패해도(일일 호출 한도 등) 받은 만큼은 저장 → 다음 실행에서 이어 받음
-      - name: 데이터 캐시 저장
-        if: always() && vars.HISTORY_BUCKET == ''
-        continue-on-error: true
-        uses: actions/cache/save@v4
-        with:
-          path: data/cache
-          key: molit-${{ github.run_id }}
-
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: dist
+  build-3:
+    needs: build-2
+    if: needs.build-2.outputs.unreachable == 'true'
+    uses: ./.github/workflows/build.yml
+    secrets: inherit
 
   deploy:
-    needs: build
+    needs: [build, build-2, build-3]
+    # 건너뛴 시도가 있어도 배포하도록 직접 판정한다: 마지막으로 돈 빌드가 성공했고 연결 문제로 멈추지 않았을 때
+    if: >-
+      !cancelled() && (
+        (needs.build.result == 'success' && needs.build.outputs.unreachable != 'true') ||
+        (needs.build-2.result == 'success' && needs.build-2.outputs.unreachable != 'true') ||
+        needs.build-3.result == 'success'
+      )
     runs-on: ubuntu-latest
     environment:
       name: github-pages

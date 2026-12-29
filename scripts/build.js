@@ -6,12 +6,13 @@ require('../lib/env');
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
-const { getMonth, hasMonth, monthRange, currentYm, mode, pool } = require('../lib/data');
+const { getMonth, hasMonth, monthRange, currentYm, mode, pool, unreachable } = require('../lib/data');
+const { UnreachableError, EXIT_UNREACHABLE } = require('../lib/connection');
 const an = require('../lib/analyze');
 const { pack } = require('../lib/pack');
 const forecast = require('../lib/forecast');
 const { getMacro } = require('../lib/ecos');
-const { getReb } = require('../lib/reb');
+const { getReb, unreachable: rebUnreachable } = require('../lib/reb');
 const ledger = require('../lib/ledger');
 const ch = require('../lib/changes');
 const { kstNow } = require('../lib/kst');
@@ -36,6 +37,12 @@ const HISTORY_MONTHS = Math.max(MONTHS, Number(process.env.BUILD_HISTORY_MONTHS)
 const BACKFILL_MONTHS = process.env.BACKFILL_MONTHS == null ? 1000 : Number(process.env.BACKFILL_MONTHS) || 0;
 // 이 비율 이상 실패하면 배포를 중단해 이전 사이트를 유지
 const MAX_FAIL_RATIO = 0.05;
+// 위 비율은 캐시로 읽은 달까지 세서, 평소 새로 받는 최근 달이 모두 실패해도 5%를 넘지 않을 수 있다.
+// 그래서 매매·전월세마다 어느 한 달이라도 이 비율 넘는 지역에서 빠지면 중단한다
+const MAX_MONTH_FAIL_RATIO = 0.5;
+// 새 서버에서 다시 시도할 수 있는 빌드인지 (deploy.yml의 마지막 시도가 아닐 때 1).
+// 부동산원만 연결되지 않으면 다시 시도하고, 마지막 시도에서는 부동산원 자료 없이 배포한다
+const CAN_RETRY = process.env.BUILD_CAN_RETRY === '1';
 
 function write(rel, data) {
   const file = path.join(DIST, rel);
@@ -76,6 +83,8 @@ function write(rel, data) {
     try {
       return { ym, ok: true, rows: await getMonth(kind, code, ym) };
     } catch (e) {
+      // 연결이 안 되는 서버에서는 남은 달도 모두 시간 초과가 된다 → 바로 멈춘다 (이전 배포 유지)
+      if (unreachable()) throw new UnreachableError('국토부');
       failures.push({ code, kind, ym, error: e.message });
       return { ym, ok: false, rows: [] };
     }
@@ -101,6 +110,7 @@ function write(rel, data) {
   } catch (e) {
     console.warn(`부동산원 지표 실패 (생략): ${e.message}`);
   }
+  if (reb && rebUnreachable() && CAN_RETRY) throw new UnreachableError('부동산원');
 
   // 받아 둔 과거 달을 최근 쪽부터 끊김 없이 이어지는 데까지만 읽는다 (API 호출 없음).
   // 중간에 빈 달이 있으면 거래 0건으로 보이므로 그 앞은 쓰지 않는다. 매매·전월세가 모두 있어야 한 달로 친다
@@ -309,8 +319,19 @@ function write(rel, data) {
     console.log(`과거 자료 받기: ${fetched}개월 (${Math.round((Date.now() - started) / 60000)}분)${stopped ? ` · 중단 (${stopped})` : ''}`);
   }
   failures.slice(0, 20).forEach((f) => console.warn(`  [실패] ${f.code} ${f.kind} ${f.ym}: ${f.error}`));
+  const byMonth = {};
+  for (const f of failures) { const k = `${f.kind} ${f.ym}`; byMonth[k] = (byMonth[k] || 0) + 1; }
+  const lost = Object.entries(byMonth).filter(([, n]) => n > regions.length * MAX_MONTH_FAIL_RATIO);
+  if (lost.length) {
+    console.error(`절반 넘는 지역에서 빠진 달이 있어 빌드를 중단합니다 (이전 배포 유지): ${lost.map(([k, n]) => `${k} (${n}곳)`).join(', ')}`);
+    process.exit(1);
+  }
   if (failures.length > total * MAX_FAIL_RATIO) {
     console.error(`실패가 ${(MAX_FAIL_RATIO * 100).toFixed(0)}%를 넘어 빌드를 중단합니다 (이전 배포 유지).`);
     process.exit(1);
   }
-})();
+})().catch((e) => {
+  if (!e.unreachable) throw e;
+  console.error(`${e.message}. 빌드를 중단합니다 (이전 배포 유지).`);
+  process.exit(EXIT_UNREACHABLE);
+});
