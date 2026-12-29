@@ -125,6 +125,7 @@ test('지번이 없는 전세도 매매로 확인되면 대표 단지에 이어�
   assert.equal(b, other);
   assert.equal(an.linkRents('11290', [rent], [])[0], rent); // 매매에 대표 단지가 없으면 확인할 수 없다
   assert.equal(an.linkRents('11290', [rent], [...trades, { ...row('한신', 84.87), jibun: '1-1' }])[0], rent);
+  assert.equal(an.linkRents('11290', [rent], [...trades, { ...row('한신', 84.87), jibun: '' }])[0], rent);
   assert.equal(an.linkRents('11290', [{ ...rent, jibun: '1-1' }], trades)[0].apt, '한신');
 
   // 잇지 않은 채 배포된 지역 파일도 화면에서 잇고, 전세에서 저장한 옛 이름의 관심단지도 대표 단지로 찾는다
@@ -132,6 +133,24 @@ test('지번이 없는 전세도 매매로 확인되면 대표 단지에 이어�
   const raw = unpack(pack(['202601'], trades, [rent]), 36, '11290');
   assert.deepEqual([an.aptKey(raw.rents[0]), raw.rents[0].sourceApt], ['돈암동|한신한진', '한신']);
   assert.equal(watch.list()[0].key, '돈암동|한신한진');
+  // 지번을 모르는 같은 이름의 매매가 있으면 화면에서도 전세와 관심단지를 옮기지 않는다
+  const both = unpack(pack(['202601'], [...trades, { ...row('한신', 84.87), jibun: '' }], [rent]), 36, '11290');
+  assert.equal(both.rents[0].apt, '한신');
+  assert.equal(watch.list()[0].key, '돈암동|한신');
+});
+
+test('비교 후보: 예전 이름으로 담은 단지는 대표 단지와 같은 후보로 본다', () => {
+  const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '../public/app.js'), 'utf8');
+  const code = source.slice(source.indexOf('const cmpStore'), source.indexOf('function drawCmpTab'));
+  const storage = { c: JSON.stringify({ band: '84', items: [{ code: '11290', key: '돈암동|한신', area: '84.87' }] }) };
+  const state = {};
+  const store = new Function('A', 'state', 'window', 'localStorage', 'CMP_KEY', 'drawCmpTab', `${code}; return cmpStore;`)(
+    an, state, { Compare: require('../lib/compare'), Finder: require('../lib/finder') }, { getItem: (k) => storage[k], setItem: (k, v) => { storage[k] = v; } }, 'c', () => {});
+  assert.equal(store.get().items[0].key, '돈암동|한신'); // 지역 데이터를 받기 전
+  state.complexes = { 11290: [row('한신', 84.87)] };
+  assert.ok(store.has('11290', '돈암동|한신한진'));
+  assert.equal(store.toggle('11290', '돈암동|한신한진', '84.87'), 'off');
+  assert.equal(store.get().items.length, 0);
 });
 
 test('모든 검증 카탈로그 항목은 구역 내 원본 별칭을 연결하고 다른 지번은 유지한다', () => {
