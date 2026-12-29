@@ -110,7 +110,7 @@ h2 { font-size: 16px; margin: 0 0 12px; }
   font-size: 12px; white-space: nowrap;
 }
 .phase b { font-weight: 600; }
-.kpi .phase { max-width: 100%; flex-wrap: wrap; row-gap: 0; border-radius: 14px; } /* 칸보다 길면 설명을 다음 줄로 */
+.kpi .phase { max-width: 100%; flex-wrap: wrap; row-gap: 0; white-space: normal; border-radius: 14px; } /* 칸보다 길면 설명을 다음 줄로 */
 .phase-note { border-left: 3px solid var(--series-1); padding: 6px 12px; color: var(--ink-2); margin: 0; }
 
 .chart-box { position: relative; height: 320px; }
