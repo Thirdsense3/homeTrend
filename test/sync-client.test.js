@@ -865,6 +865,7 @@ test('메모: 잠긴 동안 지운 메모는 비밀번호를 넣으면 지우고
   // 기준을 아는 채로 잠긴 경우: 다른 기기가 내 조건만 새 비밀번호로 바꿨다
   const { srv, b } = await vaultDevice();
   await write(b, M1, '지울 메모');
+  await write(b, M2, '남길 메모'); // 지울 메모보다 뒤에 풀리는 상자가 있어도 지운다
   const salt = V.newSalt();
   const k2 = { key: await V.deriveKey('new password 2', salt, V.ITER), salt, it: V.ITER };
   otherDevice(srv, 'x:profile', await V.seal(k2.key, k2, 'x:profile', { cash: 300 }));
@@ -875,6 +876,7 @@ test('메모: 잠긴 동안 지운 메모는 비밀번호를 넣으면 지우고
   await flush(b);
   assert.equal(serverBox(srv, M1), null);
   assert.equal(b.memoStore.get(M1).note, '');
+  assert.equal(b.memoStore.get(M2).note, '남길 메모');
   assert.equal(b.sync.held(), null);
 });
 

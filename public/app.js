@@ -3635,6 +3635,7 @@ const vaults = {
       }
       await v.absorb();
     }
+    for (const v of memoVaults.all()) if (v.dead()) await vaultKey.run(() => v.bury()); // 뒤의 상자가 아직 잠겨 있어 위에서 지우지 못한 메모
     for (const v of this.all) if (!v.box() && !v.isEmpty(v.store.get())) await v.seal(null); // 이 기기에만 있던 값
   },
   async forget() {
@@ -4730,7 +4731,7 @@ async function viewCompare(parts, id) {
     ['최근 가격', ({ sum: { sale, area } }) => (!sale ? none('최근 3년 이 면적 매매 없음') : `<b class="cmp-big num">${fmtEok(sale.mid)}</b>${sub(`평당 ${fmtMan(sale.mid / (Number(area) / PYEONG))}${sale.min < sale.max ? ` · ${fmtEok(sale.min)} ~ ${fmtEok(sale.max)}` : ''}`)}${sale.old ? sub('<span class="tag high">최근 거래 없음</span> 그 전 마지막 거래들의 중간값') : ''}`)],
     ['거래 수', ({ sum: { sale } }) => (!sale ? '–' : sale.old ? `0건${sub(`가격은 ${fmtDate(sale.since)} 뒤 ${sale.n}건으로 계산`)}` : `${sale.n}건${few(sale.n)}`)],
     ['마지막 계약', ({ sum: { last } }) => (last ? `${day(last.date)}${sub(`${last.floor}층 ${fmtEok(last.price)}`)}` : '–')],
-    ['필요 현금', ({ calc }) => (calc ? `<b class="num">${fmtEok(calc.need)}</b>${sub(`세금·비용 ${fmtEok(Math.round(calc.costs))} 포함`)}` : noCalc())],
+    ['필요 현금', ({ calc, sum }) => (calc ? `<b class="num">${fmtEok(calc.need)}</b>${sub(`세금·비용 ${fmtEok(Math.round(calc.costs))} 포함`)}${sum.sale.old ? sub('<span class="tag high">예전 가격</span> 최근 거래가 없어 지금 가격과 다를 수 있어요') : ''}` : noCalc())],
     ['내 자금 대비', ({ calc }) => (!calc ? noCalc() : calc.left == null ? none('자금 입력 필요') : calc.left >= 0 ? `<b class="down num">${fmtEok(calc.left)} 남음</b>` : `<b class="up num">${fmtEok(-calc.left)} 부족</b>`)],
     ['최대 대출', ({ calc }) => (calc ? `<span class="num">${fmtEok(calc.loan)}</span>${sub(`${BINDING[calc.binding]} 한도에 걸림`)}` : noCalc())],
     ['월 부담', ({ calc }) => (calc ? `<span class="num">${fmtMan(calc.pay)}</span>${sub(`${optsFor('').repay === 'principal' ? '원금균등 첫 달' : '원리금균등'}${calc.payRatio != null ? ` · 첫해 소득의 ${fmtPct(calc.payRatio, 0)}` : ''}`)}` : noCalc())],
