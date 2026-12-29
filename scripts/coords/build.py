@@ -13,6 +13,7 @@
 맞추는 방법 (애매하면 붙이지 않고 docs/complex-coords-missing.csv에 이유와 함께 남긴다)
   1. 단지 구역을 시·구 경계와 주변 장소의 지번 주소로 법정동에 배정한다
   2. 같은 법정동 안에서 이름이 하나로 맞는 구역의 중심을 쓴다. 숫자(단지·차)가 다르면 맞지 않는 것으로 본다
+     같은 시·구의 다른 단지(동이 다른 곳 포함)가 그 구역에 똑같이 또는 더 잘 맞으면 쓰지 않는다
   3. 이름으로 못 찾으면 같은 지번의 장소가 2곳 이상 모여 있거나, 그 장소 이름이 단지 이름과 맞을 때 그 위치를 쓴다
   4. 2와 3이 500m 넘게 다르면 (같은 지번 장소 2곳 이상) 어느 쪽도 쓰지 않는다
 """
@@ -178,6 +179,10 @@ def city_of(region):
     return ('KR-11', n) if region['group'] == '서울' else ('KR-41', n if n.endswith('시') else n + '시')
 
 
+# 주소에서 법정동과 지번. 뒤에 길·동·호 등이 붙으면 지번이 아니다. 하이픈도 막아야 '123-4번길'이 '123'으로 읽히지 않는다
+JIBUN = re.compile(r'([가-힣]+[0-9]*[가-힣]*[동가리로])\s*(\d+(?:-\d+)?)(?:번지)?(?![-\d길번동층호가])')
+
+
 def jibun_point(places):
     """같은 지번 장소들이 200m 안에 가장 많이 모인 곳. 절반 넘게 흩어져 있으면 쓰지 않는다"""
     if not places: return None
@@ -228,7 +233,7 @@ def main():
     sample, by_jibun = collections.defaultdict(list), collections.defaultdict(list)
     for x, p, c in zip(places, pts, city_at(pts)):
         text = ((x['addresses'] or [{}])[0] or {}).get('freeform') or ''
-        m = re.search(r'([가-힣]+[0-9]*[가-힣]*[동가리로])\s*(\d+(?:-\d+)?)(?:번지)?(?![\d길번동층호가])', text)
+        m = JIBUN.search(text)
         if c and m and m[1] in dongs[c]:
             sample[c].append((*xy(*p), m[1]))
             by_jibun[(c, m[1], m[2])].append((*p, x['names']['primary'] or ''))
@@ -251,41 +256,42 @@ def main():
         z['dongs'] = {d for d, n in votes.items() if n / sum(votes.values()) >= .2} | {labels[ii[0]]}
         by_city[c].append(z)
 
-    out, missing, stat = {}, [], collections.Counter()
+    # 단지마다 이름이 맞는 구역. 구역 하나가 여러 법정동의 후보일 수 있어 겹침은 시·구 전체에서 본다
+    mine, theirs = collections.defaultdict(list), collections.defaultdict(list)
+    dong_stems = {}
     for code, rows in search.items():
         c = city[code]
-        stems = {stem(d) for k, ds in dongs.items() if k == c or (c[0] == 'KR-11' and k[0] == 'KR-11') for d in ds} - {''}
-        groups = collections.defaultdict(list)
-        for d, name, n, jibun in rows: groups[d].append((name, n, jibun))
-        found = {}
-        for dong, items in groups.items():
+        stems = dong_stems[code] = {stem(d) for k, ds in dongs.items() if k == c or (c[0] == 'KR-11' and k[0] == 'KR-11') for d in ds} - {''}
+        for dong, name, n, jibun in rows:
             d = dong.split(' ')[-1]
-            cand = [z for z in by_city[c] if d in z['dongs']]
-            mine, theirs = collections.defaultdict(list), collections.defaultdict(list)
-            for i, (name, *_ ) in enumerate(items):
-                for j, z in enumerate(cand):
-                    s = max(score(name, t, d, stems) for t in z['names'])
-                    if s: mine[i].append((s, j)); theirs[j].append((s, i))
-            for i, (name, n, jibun) in enumerate(items):
-                at, why = None, '맞는 이름 없음'
-                if mine[i]:
-                    top = max(s for s, _ in mine[i])
-                    js = [j for s, j in mine[i] if s == top]
-                    ps = [cand[j]['at'] for j in js]
-                    # 한 단지가 여러 구역으로 나뉜 경우는 가까울 때만 묶는다
-                    spread = max(dist(p, q) for p in ps for q in ps)
-                    # 같은 구역에 지번이 다른 단지가 똑같이 맞으면 어느 단지인지 알 수 없다
-                    rival = any(k != i and s >= top and items[k][2] != jibun for j in js for s, k in theirs[j])
-                    if spread >= (900 if top < 2 else 300): why = '같은 이름이 여러 곳'
-                    elif rival: why = '다른 단지와 이름이 겹침'
-                    else: at = mean(ps)
-                jp = jibun_point(by_jibun.get((c, d, jibun)))
-                if at and jp and len(jp[1]) >= 2 and dist(at, jp[0]) > 500: at, why, jp = None, '이름과 지번의 위치가 다름', None
-                src = 'name' if at else None
-                if not at and jp and (len(jp[1]) >= 2 or any(score(name, q[2], d, stems) >= 2 for q in jp[1])): at, src = jp[0], 'jibun'
-                stat[src or why] += 1; stat[f'거래 {src or "없음"}'] += n
-                if at: found[f'{dong}|{name}'] = [round(at[1], 4), round(at[0], 4)]
-                else: missing.append((code, dong, name, jibun, n, why))
+            for z in by_city[c]:
+                if d not in z['dongs']: continue
+                s = max(score(name, t, d, stems) for t in z['names'])
+                if s: mine[(code, dong, name)].append((s, z)); theirs[id(z)].append((s, (code, dong, name), (dong, jibun)))
+
+    out, missing, stat = {}, [], collections.Counter()
+    for code, rows in search.items():
+        c, stems, found = city[code], dong_stems[code], {}
+        for dong, name, n, jibun in rows:
+            d, me = dong.split(' ')[-1], (code, dong, name)
+            at, why = None, '맞는 이름 없음'
+            if mine[me]:
+                top = max(s for s, _ in mine[me])
+                zs = [z for s, z in mine[me] if s == top]
+                # 한 단지가 여러 구역으로 나뉜 경우는 가까울 때만 묶는다
+                spread = max(dist(p['at'], q['at']) for p in zs for q in zs)
+                # 같은 구역에 동이나 지번이 다른 단지가 똑같이 또는 더 잘 맞으면 어느 단지인지 알 수 없다
+                rival = any(k != me and s >= top and place != (dong, jibun) for z in zs for s, k, place in theirs[id(z)])
+                if spread >= (900 if top < 2 else 300): why = '같은 이름이 여러 곳'
+                elif rival: why = '다른 단지와 이름이 겹침'
+                else: at = mean([z['at'] for z in zs])
+            jp = jibun_point(by_jibun.get((c, d, jibun)))
+            if at and jp and len(jp[1]) >= 2 and dist(at, jp[0]) > 500: at, why, jp = None, '이름과 지번의 위치가 다름', None
+            src = 'name' if at else None
+            if not at and jp and (len(jp[1]) >= 2 or any(score(name, q[2], d, stems) >= 2 for q in jp[1])): at, src = jp[0], 'jibun'
+            stat[src or why] += 1; stat[f'거래 {src or "없음"}'] += n
+            if at: found[f'{dong}|{name}'] = [round(at[1], 4), round(at[0], 4)]
+            else: missing.append((code, dong, name, jibun, n, why))
         out[code] = dict(sorted(found.items()))
     print(dict(stat))
 

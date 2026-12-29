@@ -28,10 +28,11 @@ const getRecent = () => (state.recentPromise ||= (STATIC && state.meta?.buildNo 
 const getPolicies = () => (state.policyPromise ||= api(STATIC ? 'data/policies.json' : '/api/policies').then((d) => (state.policies = d)).catch(() => (state.policies = null)));
 // 입주 예정 물량 (data/supply.json, 로드맵 20번, lib/supply.js). 없거나 실패하면 null → 카드를 그리지 않는다
 const getSupply = () => (state.supplyPromise ||= api(STATIC ? 'data/supply.json' : '/api/supply').then((d) => (state.supply = d)).catch(() => (state.supply = null)));
-// 호재 자료·역·단지 좌표 (로드맵 25번). 없거나 실패하면 null → 카드를 그리지 않는다
-const getDevelopments = () => (state.devPromise ||= api(STATIC ? 'data/developments.json' : '/api/developments').catch(() => null));
-const getStations = () => (state.stationPromise ||= api(STATIC ? 'data/stations.json' : '/api/stations').catch(() => null));
-const getCoords = (code) => ((state.coords ||= {})[code] ||= api(STATIC ? `data/coords/${code}.json` : `/api/coords/${code}`).catch(() => null));
+// 호재 자료·역·단지 좌표 (로드맵 25번). 없거나 실패하면 null → 카드를 그리지 않는다. 실패는 기억하지 않아 다음 화면에서 다시 받는다
+const optional = (key, path) => ((state.optional ||= {})[key] ||= api(path).catch(() => { delete state.optional[key]; return null; }));
+const getDevelopments = () => optional('developments', STATIC ? 'data/developments.json' : '/api/developments');
+const getStations = () => optional('stations', STATIC ? 'data/stations.json' : '/api/stations');
+const getCoords = (code) => optional(`coords/${code}`, STATIC ? `data/coords/${code}.json` : `/api/coords/${code}`);
 const getForecasts = () => (state.forecastPromise ||= api(STATIC ? 'data/forecasts.json' : '/api/forecasts').then((d) => (state.forecasts = d)).catch(() => (state.forecasts = { status: 'unavailable', regions: {}, validation: {} })));
 
 // ---------- 방문 측정 (개인정보처리방침 #/privacy, 규칙은 infra/functions/metrics/metrics.mjs) ----------
@@ -2286,6 +2287,7 @@ function devCard(code, region, dev) {
       <div class="num">${devDue(p)}${p.dates.started ? ` <span class="muted">· 착공 ${devDate(p.dates.started)}</span>` : ''}</div>
       <p>${esc(p.summary)}</p>
       ${p.history.length ? `<p class="muted">예정일 변경: ${p.history.map((h) => `${devDate(h.from)} → ${devDate(h.to)} (${outLink(h.source, `${devDate(h.on)} 확인`)})`).join(' · ')}</p>` : ''}
+      ${p.unlocated.length ? `<p class="muted">위치 자료가 없어 단지와의 거리 계산에서 빠진 곳: ${p.unlocated.map(esc).join(', ')}</p>` : ''}
       ${outLink(p.source, '원문 보기')}
     </li>`).join('')}</ul>` : `<p class="muted">${esc(region.name.replace(/ \(.+\)/, ''))}에 정리해 둔 사업이 아직 없어요. 호재가 없다는 뜻은 아니에요.</p>`}
     <p class="muted tv-note">${fullDate(dev.updated)} 확인 · 재개발·재건축은 아직 넣지 않았어요</p>
@@ -2303,14 +2305,14 @@ function nearbyCard(code, key, dev, st, co) {
   }
   const N = window.Nearby;
   const stations = N.nearStations(at, st.items), devs = N.nearDevelopments(at, dev.items);
-  const noPoint = devOf(dev, code).filter((p) => !p.points.length);
+  const noPoint = devOf(dev, code).filter((p) => !p.points.length || p.unlocated.length);
   box.innerHTML = `<div class="card">
     <h2>가까운 역·호재 ${tip(`단지 중심에서 역·지구 중심까지의 직선거리예요. 실제 걷는 거리는 더 길어요. 철도는 ${N.radiusOf('철도') / 1000}km, 택지·업무지구는 ${N.radiusOf('택지') / 1000}km 안만 보여요. ${DEV_NOTE}`)}</h2>
     <p class="near-st">지금 있는 역: ${stations.map((s) => `<b>${esc(s.name.endsWith('역') ? s.name : `${s.name}역`)}</b> <span class="num">${N.fmtDistance(s.m)}</span>`).join(' · ')}</p>
     ${devs.length ? `<div class="table-wrap mcards"><table><thead><tr><th class="l">사업</th><th class="l">가까운 지점</th><th>직선거리</th><th class="l">단계</th><th class="l">예정</th></tr></thead><tbody>
       ${devs.map(({ item: p, name, m }) => `<tr><td class="l" data-label="사업"><b>${esc(p.name)}</b> ${outLink(p.source, '원문')}</td><td class="l" data-label="가까운 지점">${esc(name)}</td><td class="num" data-label="직선거리">${N.fmtDistance(m)}</td><td class="l" data-label="단계">${esc(p.stage)}</td><td class="l" data-label="예정">${devDue(p)}${devDelay(p)}</td></tr>`).join('')}
     </tbody></table></div>` : '<p class="muted">위치를 아는 호재 중에는 반경 안에 있는 것이 없어요.</p>'}
-    ${noPoint.length ? `<p class="muted tv-note">위치 자료가 없어 거리를 못 구한 이 지역 사업: ${noPoint.map((p) => esc(p.name)).join(', ')}</p>` : ''}
+    ${noPoint.length ? `<p class="muted tv-note">이 지역 사업 중 위치 자료가 없는 역·지구가 있어 거리 계산에서 일부나 전부 빠진 것: ${noPoint.map((p) => esc(p.name)).join(', ')}</p>` : ''}
     <p class="muted tv-note">새로 짓는 역은 위치 자료가 없어 빠질 수 있어요. ${link} · 위치 자료 ${outLink('https://www.openstreetmap.org/copyright', '© OpenStreetMap contributors')}, ${outLink('https://docs.overturemaps.org/attribution/', 'Overture Maps')}</p>
   </div>`;
 }

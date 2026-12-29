@@ -30,7 +30,7 @@ test('날짜는 원문이 적은 만큼만: 마지막 날', () => {
   assert.equal(dev.endOf('2028-H2'), '2028-12-31');
   assert.equal(dev.endOf('2028-02'), '2028-02-29');
   assert.equal(dev.endOf('2026-09-15'), '2026-09-15');
-  for (const bad of ['2026-13', '2026-02-30', '2027-H3', '2027.06', '', null, undefined]) assert.equal(dev.endOf(bad), null, String(bad));
+  for (const bad of ['2026-13', '2026-02-30', '2027-H3', '2027.06', '', null, undefined, 2031, ['2031']]) assert.equal(dev.endOf(bad), null, String(bad));
 });
 
 test('형식 오류', () => {
@@ -46,6 +46,8 @@ test('형식 오류', () => {
   assert.throws(() => check(item({ dates: { due: null } })), /dates\.started 필요/);
   assert.throws(() => check(item({ stage: '개통·준공' })), /dates\.done/);
   assert.throws(() => check(item({ history: [{ on: '2026', from: '2027', to: '2029', source: 'https://a.kr' }] })), /마지막 history/);
+  assert.throws(() => check(item({ kind: '택지', history: [{ on: '2026', from: '2027', to: '2028-03', source: 'https://a.kr' }] })), /마지막 history/); // 철도만 보지 않는다
+  assert.throws(() => check(item({ dates: dates({ due: 2028 }) })), /dates\.due/);
   assert.throws(() => check(item({ source: 'http://a.kr' })), /source/);
 });
 
@@ -54,6 +56,21 @@ test('늦어진 횟수: 앞당긴 것은 세지 않고, 미정이 된 것은 센
   assert.equal(dev.delays(item({ history: [h('2025-04', '2026-12'), h('2026-12', '2028-H2')] })), 2);
   assert.equal(dev.delays(item({ history: [h('2028', '2027-06')] })), 0);
   assert.equal(dev.delays(item({ history: [h('2026-12', null)] })), 1);
+});
+
+test('예정일 기록: 미정이 됐다가 다시 정해질 수 있고, 앞뒤 기록이 이어져야 한다', () => {
+  const h = (from, to) => ({ on: '2026', from, to, source: 'https://a.kr' });
+  const back = item({ history: [h('2026-12', null), h(null, '2028-08')] });
+  assert.doesNotThrow(() => check(back));
+  assert.equal(dev.delays(back), 1);
+  assert.throws(() => check(item({ history: [h(null, '2028-08')] })), /첫 기록/);
+  assert.throws(() => check(item({ history: [h('2026', '2027'), h(null, '2028-08')] })), /앞 기록의 to/);
+  assert.throws(() => check(item({ history: [h('2026', '2027'), h('2026-12', '2028-08')] })), /앞 기록의 to/);
+});
+
+test('GTX-C 과천 정차역은 정부과천청사역이다', () => {
+  const c = data.items.find((p) => p.id === 'gtx-c');
+  assert.ok(c.points.includes('정부과천청사') && !c.points.includes('과천'));
 });
 
 test('거리와 반경', () => {
@@ -68,12 +85,22 @@ test('거리와 반경', () => {
   assert.equal(near.fmtDistance(12), '약 50m');
   assert.equal(near.fmtDistance(974), '약 950m');
   assert.equal(near.fmtDistance(990), '약 1.0km');
+  assert.equal(near.fmtDistance(1150), '약 1.2km');
 });
 
 test('좌표 파일: 추적 지역마다 있고 서울·경기 범위 안이다', () => {
   assert.deepEqual(Object.keys(coords.regions).sort(), regions.map((r) => r.code).sort());
   for (const [code, apts] of Object.entries(coords.regions)) {
     for (const [key, [lat, lon]] of Object.entries(apts)) assert.ok(key.includes('|') && lat > 36.8 && lat < 38.1 && lon > 126.3 && lon < 127.9, `${code} ${key}`);
+  }
+  // 구역 하나를 동이 다른 두 단지에 붙이지 않는다 (scripts/coords/build.py)
+  for (const [code, apts] of Object.entries(coords.regions)) {
+    const dongAt = new Map();
+    for (const [key, at] of Object.entries(apts)) {
+      const dong = key.split('|')[0], k = at.join();
+      assert.ok(!dongAt.has(k) || dongAt.get(k) === dong, `${code} ${key}: ${dongAt.get(k)}의 단지와 좌표가 같음`);
+      dongAt.set(k, dong);
+    }
   }
   // 알려진 단지: 은마는 대치역(37.4945, 127.0633) 500m 안
   assert.ok(near.distance(coords.regions['11680']['대치동|은마'], [37.4945, 127.0633]) < 500);
