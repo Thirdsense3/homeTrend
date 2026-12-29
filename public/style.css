@@ -484,3 +484,13 @@ ul.changes a { color: var(--series-1); text-decoration: none; }
   .find-stats { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .find-items { padding: 0 10px 12px; }
 }
+
+/* 호재 (로드맵 25번) */
+.devs { list-style: none; margin: 0; padding: 0; }
+.devs li { padding: 12px 0; border-bottom: 1px solid var(--border); }
+.devs li:first-child { padding-top: 0; }
+.devs li:last-child { border-bottom: 0; }
+.devs p { margin: 4px 0; line-height: 1.6; }
+.devs p.muted { font-size: 12px; }
+.devs .tag:first-child { margin-left: 0; }
+.near-st { margin: 0 0 12px; }

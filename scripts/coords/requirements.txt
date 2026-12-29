@@ -1,0 +1,4 @@
+pyarrow
+requests
+scipy
+shapely

@@ -17,8 +17,11 @@ const ch = require('../lib/changes');
 const { kstNow } = require('../lib/kst');
 const policies = require('../lib/policies');
 const supply = require('../lib/supply');
+const developments = require('../lib/developments');
 const finder = require('../lib/finder');
 const regions = require('../data/regions.json');
+const stations = require('../data/stations.json');
+const coords = require('../data/complex-coords.json');
 
 const ROOT = path.join(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
@@ -51,6 +54,8 @@ function write(rel, data) {
   fs.rmSync(DIST, { recursive: true, force: true });
   // 정책 자료는 사람이 고치는 파일이라 수집 전에 형식부터 검사한다 (틀리면 이전 배포 유지)
   const policyData = policies.validate(JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'policies.json'), 'utf8')), regions);
+  // 호재 자료 (로드맵 25번)도 사람이 고치는 파일이다
+  const developmentData = developments.publish(developments.validate(JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'developments.json'), 'utf8')), regions, stations.items), stations.items);
   // 입주 예정 물량 (로드맵 20번). 사람이 반기마다 받아 넣는 파일이라 정책 자료처럼 먼저 검사한다
   const supplyData = supply.build(JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'supply.json'), 'utf8')), fs.readFileSync(path.join(ROOT, 'data', 'supply.csv'), 'utf8'), regions);
 
@@ -181,6 +186,15 @@ function write(rel, data) {
   }
 
   write('data/policies.json', policyData);
+  // 호재·역·단지 좌표 (로드맵 25번). 좌표는 scripts/coords/build.py로 미리 만들어 둔 파일이고, 단지 화면을 열 때 그 지역 것만 받는다
+  write('data/developments.json', developmentData);
+  write('data/stations.json', stations);
+  let located = 0, listed = 0;
+  for (const r of regions) {
+    write(`data/coords/${r.code}.json`, { license: coords.license, attribution: coords.attribution, apts: coords.regions[r.code] || {} });
+    for (const [dong, name] of search[r.code] || []) { listed++; if (coords.regions[r.code]?.[`${dong}|${name}`]) located++; }
+  }
+  console.log(`단지 좌표: ${located.toLocaleString()}/${listed.toLocaleString()}곳 (${coords.release} 자료), 호재 ${developmentData.items.length}건`);
   // 이번 달 이전 입주 예정은 뺀다 (이미 입주했거나 미뤄졌을 수 있음)
   write('data/supply.json', supply.publish(supplyData, `${partialYm.slice(0, 4)}-${partialYm.slice(4)}`));
   console.log(`입주 예정: ${supplyData.asOf} 기준, 추적 지역 ${supplyData.kept}행 (그 밖 ${supplyData.dropped}행 제외)`);
@@ -238,6 +252,7 @@ function write(rel, data) {
   fs.copyFileSync(path.join(ROOT, 'lib', 'profile.js'), path.join(DIST, 'profile.js'));
   fs.copyFileSync(path.join(ROOT, 'lib', 'vault.js'), path.join(DIST, 'vault.js'));
   fs.copyFileSync(path.join(ROOT, 'lib', 'loan.js'), path.join(DIST, 'loan.js'));
+  fs.copyFileSync(path.join(ROOT, 'lib', 'nearby.js'), path.join(DIST, 'nearby.js'));
   fs.copyFileSync(path.join(ROOT, 'lib', 'finder.js'), path.join(DIST, 'finder.js'));
   const html = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8')
     .replace('<script src="analyze.js"></script>', '<script>window.HT_STATIC = true;</script>\n  <script src="analyze.js"></script>');
