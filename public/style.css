@@ -411,8 +411,19 @@ ul.changes a { color: var(--series-1); text-decoration: none; }
 .pf-compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 16px; font-size: 13px; }
 .pf-compare:empty { display: none; }
 .pf-compare ul { margin: 4px 0 0; padding-left: 18px; }
-.pf-sec { margin-top: 16px; }
-.pf-sec h2 { margin: 0 0 12px; }
+.pf-mine h2 { margin: 0 0 12px; }
+.pf-mine .kpis { margin-bottom: 8px; }
+.pf-mine > details { margin-top: 12px; }
+.pf-mine > details > summary, .pf-more > summary, .pf-policy summary { cursor: pointer; color: var(--ink-2); font-size: 13px; }
+.pf-sec { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+.pf-sec h3 { margin: 0 0 12px; font-size: 14px; }
+.pf-calc { margin-top: 16px; }
+.pf-more { margin-top: 12px; }
+.pf-more .pf-grid { margin-top: 12px; }
+.pf-lead { font-size: 13px; margin: 0 0 8px; }
+.pf-answer { font-size: 17px; line-height: 1.6; margin: 0 0 16px; }
+.pf-must li { font-size: 14px; }
+.pf-policy p { margin: 6px 0; }
 .pf-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 16px; }
 .pf-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ink-2); min-width: 0; }
 .pf-field small { font-size: 12px; min-height: 1em; }
@@ -440,10 +451,10 @@ ul.changes a { color: var(--series-1); text-decoration: none; }
 .pf-tables table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .pf-tables th, .pf-tables td { padding: 6px 4px; border-bottom: 1px solid var(--border); text-align: right; vertical-align: top; }
 .pf-tables .l { text-align: left; }
-.pf-tables td .muted { font-size: 12px; }
+.pf-tables td .muted { font-size: 12px; font-weight: 400; }
 .pf-tables tr.bind td { font-weight: 600; }
 .pf-tables .l { white-space: normal; }
-.pf-sub { font-size: 14px; margin: 16px 0 8px; }
+.pf-sub { font-size: 15px; margin: 24px 0 6px; }
 .pf-fine { font-size: 12px; margin: 6px 0 0; }
 .pf-policies { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 12px; }
 .pf-policy { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
