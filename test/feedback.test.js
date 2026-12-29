@@ -73,6 +73,32 @@ test('기존 관심단지의 한신·한진 항목은 중복 없이 복원되고
   assert.equal(watch.list().length,0);
 });
 
+test('첫 화면의 내 후보는 비교 후보와 관심단지를 합치고, 관심 평형과 변화 기준을 지킨다', () => {
+  const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '../public/app.js'), 'utf8');
+  const code = source.slice(source.indexOf('function mineList'), source.indexOf('const mineTags'));
+  const run = (items, watched) => new Function('A', 'state', 'cmpStore', 'watch', 'regionOf', `${code}; return mineList();`)(
+    an, {}, { get: () => ({ band: '84', items }) }, { list: () => watched }, (c) => (c === '99999' ? undefined : { code: c }));
+  assert.deepEqual(run([], []), []);
+  const list = run(
+    [{ code: '11710', key: '잠실동|엘스', area: '84.8' }, { code: '11680', key: '대치동|은마', area: '84.43' }],
+    [{ code: '11680', key: '대치동|은마', name: '은마', area: '76.79', checked: 5 }, { code: '11710', key: '잠실동|엘스', name: '엘스' }, { code: '11290', key: '돈암동|한신한진', name: '한신한진' }, { code: '99999', key: '가|나', name: '나' }]);
+  assert.deepEqual(list.map((x) => [x.name, x.area, !!x.cmp, !!x.watched]), [
+    ['엘스', undefined, true, true], // 관심단지 화면처럼 주력 평형으로 보인다
+    ['은마', '76.79', true, true],
+    ['한신한진', undefined, false, true],
+  ]);
+  assert.equal(list[1].checked, 5);
+
+  // 예전 이름으로 저장한 단지는 지역 데이터를 받은 뒤 대표 단지 하나로 합쳐진다
+  const storage = { 'homeTrend.watch': JSON.stringify([{ code: '11290', key: '돈암동|한신', name: '한신', checked: 1 }]) };
+  const { watch, state } = browserData(storage);
+  const merged = () => new Function('A', 'state', 'cmpStore', 'watch', 'regionOf', `${code}; return mineList();`)(
+    an, state, { get: () => ({ band: '84', items: [{ code: '11290', key: '돈암동|한진(609-1)', area: null }] }) }, watch, (c) => ({ code: c }));
+  assert.equal(merged().length, 2);
+  state.complexes = { 11290: [row('한신', 84.87), row('한진(609-1)', 59.58)] };
+  assert.deepEqual(merged().map((x) => [x.key, x.cmp, x.watched]), [['돈암동|한신한진', true, true]]);
+});
+
 test('단지 목록이 없어도 지역 검색은 즉시 되고 한진 별칭으로 대표 단지가 검색된다', () => {
   const api = browserData();
   api.state.meta = {regions:[{code:'11290',name:'성북구',group:'서울'}]};
