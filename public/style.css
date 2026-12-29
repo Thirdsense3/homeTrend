@@ -611,3 +611,10 @@ ul.changes a { color: var(--series-1); text-decoration: none; }
 /* 전세 신규·갱신 (로드맵 17번) */
 .lease-lead { margin: 0 0 8px; }
 #apLease button { white-space: nowrap; }
+
+/* 지역 비교·단지 차트 예산선 (로드맵 18번) */
+.idx-pick { margin: 10px 0; }
+#idxAdd { font: inherit; font-size: 13px; color: var(--ink); background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; max-width: 160px; }
+#idxMonths button, #ovView button { white-space: nowrap; }
+.chips i.band { height: 10px; opacity: 0.35; }
+.chips i.dash { height: 0; border-top: 2px dashed var(--ink); border-radius: 0; background: none; }
