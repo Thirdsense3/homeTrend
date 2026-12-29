@@ -344,6 +344,22 @@ summary { cursor: pointer; }
 .btn:disabled { opacity: 0.5; cursor: default; }
 
 /* 변화 목록: 첫 화면 '오늘 새로 확인한 거래'와 관심단지 카드 */
+.ov-title { font-size: 22px; margin: 0 0 4px; }
+/* 첫 화면 맨 위: 내 후보 */
+.mine h1 { margin: 0; }
+.mine-links { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }
+.mine-links a { color: var(--series-1); }
+.mine-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
+.mine-list a { display: block; padding: 8px 0; min-height: 60px; border-top: 1px solid var(--border); color: inherit; text-decoration: none; }
+.mine-list a:hover { background: var(--accent-wash); }
+.mine-top { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 2px; }
+.mine-top b { overflow-wrap: anywhere; }
+.mine-sub { display: block; font-size: 12px; margin-top: 2px; }
+.mine-sub .tag { margin-left: 0; margin-right: 4px; }
+.mine-sub .nw { white-space: nowrap; }
+.mine details { margin-top: 8px; font-size: 13px; }
+.mine summary { cursor: pointer; color: var(--ink-2); }
+@media (max-width: 720px) { .mine-list { grid-template-columns: minmax(0, 1fr); } }
 .feed p { margin: 8px 0 0; }
 ul.changes { list-style: none; margin: 8px 0 0; padding: 0; font-size: 13px; }
 ul.changes li { padding: 3px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }

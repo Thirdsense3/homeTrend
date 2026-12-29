@@ -532,6 +532,7 @@ const sync = {
     if (changed) this.setLocal(next);
     this.schedule();
     if (changed && location.hash.startsWith('#/watch')) route();
+    if (changed && document.getElementById('mine')) renderMine(state.routeId); // 첫 화면이면 내 후보만 다시 그린다
   },
   // 사용자 확인을 기다리는 변경. 이름은 지금(서버 값으로 바뀌기 전) 목록에서 찾아 둔다
   hold(reason, changes, c) {
@@ -1174,7 +1175,7 @@ async function route() {
     else if (view === 'find') await viewFind(id);
     else if (view === 'score') await viewScore(id);
     else if (view === 'compare') await viewCompare(parts.slice(1), id);
-    else await viewOverview(tab, id);
+    else await viewOverview(tab, id, !view);
   } catch (e) {
     if (!isStale(id)) app.innerHTML = `<div class="card err">불러오지 못했습니다: ${esc(e.message)}</div>`;
   }
@@ -1481,7 +1482,7 @@ function eventLine(x) {
   return '';
 }
 
-async function renderFeed(group, id) {
+async function renderFeed(group, id, mine) { // mine: 위에 내 후보가 있으면 관심단지 안내 줄을 뺀다
   const el = document.getElementById('feed');
   const c = await getChanges();
   if (isStale(id) || !el || !c) return;
@@ -1511,7 +1512,7 @@ async function renderFeed(group, id) {
   // 피드 파일은 지역마다 일부 거래만 담으므로 건수 대신 있는지만 알린다
   const watched = watch.list();
   const mineNew = news.some((x) => watched.some((w) => w.code === x.code && w.key === x.key && x.b > (w.checked ?? state.meta.buildNo) && (!w.area || A.areaKey(x.area) === w.area)));
-  const watchLine = mineNew ? `<p><a href="#/watch">관심단지에 새로 확인된 거래가 있어요 →</a></p>` : '';
+  const watchLine = mineNew && !mine ? `<p><a href="#/watch">관심단지에 새로 확인된 거래가 있어요 →</a></p>` : '';
   const foot = notes.length ? `<p class="muted" style="font-size:12px;margin:8px 0 0">${notes.join(' · ')}</p>` : '';
   // 건수는 지역별 집계로 센다 (피드 파일의 거래 목록은 지역마다 눈에 띄는 거래와 최근 계약 일부만 담는다)
   const total = regs.reduce((n, r) => n + (r.added || 0), 0);
@@ -1582,17 +1583,112 @@ function renderGuide() {
   metrics.track('guide', { k: 'show' });
 }
 
-async function viewOverview(group, id) {
+// ---------- 첫 화면 맨 위: 내 후보 (로드맵 15번) ----------
+// 후보 비교에 담은 단지와 관심단지를 한 목록으로 모은다. 둘 다 없는 방문자에게는 그리지 않는다
+const MINE_ROWS = 6; // 펼치지 않고 보여 줄 단지 수. 시장 요약이 너무 아래로 밀리지 않게
+function mineList() {
+  const { band, items } = cmpStore.get();
+  const all = new Map();
+  for (const x of items) all.set(`${x.code}:${x.key}`, { code: x.code, key: x.key, name: x.key.split('|').slice(1).join('|'), area: x.area || undefined, band, cmp: true });
+  for (const w of watch.list()) {
+    const id = `${w.code}:${w.key}`, c = all.get(id);
+    all.set(id, { ...c, ...w, area: w.area || c?.area, watchArea: w.area, watched: true });
+  }
+  return [...all.values()].filter((x) => regionOf(x.code));
+}
+const mineTags = (x) => `${x.cmp ? '<span class="tag">비교</span>' : ''}${x.watched ? '<span class="tag">관심</span>' : ''}`;
+// 전세 보기: 관심단지 화면과 같은 기준 (고른 평형, 없으면 전세가 가장 많은 평형의 최근 3건 중간값)
+function mineJeonse(x, d) {
+  const all = d.rents.filter(A.isJeonse), n = (a) => all.filter((t) => A.areaKey(t.area) === a).length;
+  const usable = d.areas.filter((a) => !a.partialOnly && n(a.area));
+  const main = usable.find((a) => a.area === x.area) || usable.sort((a, b) => n(b.area) - n(a.area))[0];
+  if (!main) return null;
+  const rows = all.filter((t) => A.areaKey(t.area) === main.area);
+  return { area: main.area, price: median(rows.slice(-3).map((t) => t.deposit)), max: Math.max(...rows.map((t) => t.deposit)), last: rows[rows.length - 1] };
+}
+async function renderMine(id) {
+  const el = document.getElementById('mine');
+  if (!el) return;
+  const draw = (state.mineDraw = (state.mineDraw || 0) + 1);
+  const gone = () => isStale(id) || draw !== state.mineDraw; // 다른 화면으로 갔거나 동기화로 목록이 바뀌어 다시 그림
+  const list = mineList();
+  if (!list.length) { el.innerHTML = ''; return; }
+  const J = isJ(), no = state.meta.buildNo;
+  const nCmp = list.filter((x) => x.cmp).length, nWatch = list.filter((x) => x.watched).length;
+  const row = (x, i) => `<li><a href="#/a/${x.code}/${encodeURIComponent(x.key)}" data-mine="${i}"><span class="mine-top"><b>${esc(x.name)}</b></span><span class="mine-sub muted">${esc(regionShort(x.code))} · 불러오는 중…</span></a></li>`;
+  el.innerHTML = `<section class="card mine">
+    <div class="row"><h1>내 후보 ${tip(`후보 비교에 담은 단지와 관심단지예요. 가격은 고른 평형(고르지 않았으면 주력 평형)의 최근 ${J ? '전세' : '매매'} 3건 중간값이라, 최근 6개월로 계산하는 후보 비교 화면과 다를 수 있어요.${J || !no ? '' : " '새로 확인'은 관심단지에서 지난번 확인한 뒤 처음 확인된 거래예요."}`)}</h1><span class="spacer"></span>
+      <span class="mine-links">${nWatch ? `<a href="#/watch">관심단지 ${nWatch}곳 →</a>` : ''}${nCmp ? `<a href="#/compare">후보 비교 ${nCmp}곳 →</a>` : ''}</span></div>
+    <ul class="mine-list">${list.slice(0, MINE_ROWS).map(row).join('')}</ul>
+    ${list.length > MINE_ROWS ? `<details><summary>${list.length - MINE_ROWS}곳 더 보기<span id="mineMore"></span></summary><ul class="mine-list">${list.slice(MINE_ROWS).map((x, i) => row(x, i + MINE_ROWS)).join('')}</ul></details>` : ''}
+  </section>`;
+  const freshOf = new Map(); // 새로 확인된 거래가 있는 관심단지의 순번 → 거래 수
+  el.querySelector('.mine').addEventListener('click', (e) => {
+    const a = e.target.closest('[data-mine]');
+    if (!a) return;
+    const i = +a.dataset.mine, x = list[i];
+    if (freshOf.has(i)) metrics.track('watch_change_open', { b: buildId(), t: freshOf.get(i) });
+    if (a.dataset.area && !x.watchArea) state.aptArea = { ...(state.aptArea || {}), [`${x.code}:${x.key}`]: a.dataset.area }; // 여기서 본 평형으로 단지 화면을 연다 (관심 평형은 단지 화면이 알아서 고른다)
+  });
+  const fill = (x, i, d, recent) => {
+    const a = el.querySelector(`[data-mine="${i}"]`);
+    const since = x.checked ?? no;
+    const w = { ...x, area: x.watchArea }; // 새로 확인된 거래·삭제·급등은 관심단지 화면과 같은 평형으로 센다
+    const events = x.watched && !J ? watchEvents(w, recent, since) : {};
+    const put = (badges, price, sub) => { a.innerHTML = `<span class="mine-top"><b>${esc(x.name)}</b>${badges}<span class="spacer"></span>${price ? `<b class="num">${fmtEok(price)}</b>` : ''}</span><span class="mine-sub muted">${esc(regionShort(x.code))}${sub} ${mineTags(x)}</span>`; };
+    if (d.error) { put(watchBadges(events), null, ` · ${esc(d.error)}`); return; }
+    if (J) {
+      const s = mineJeonse(x, d);
+      if (s) a.dataset.area = s.area;
+      put('', s?.price, s ? ` · ${fmtArea(s.area)} 전세 · 최근 계약 ${fmtDate(s.last.date)} · <span class="nw">최고 보증금 대비 ${delta(s.price / s.max - 1)}</span>` : ' · 최근 3년 전세 거래가 없어요');
+      return;
+    }
+    // 비교에 면적 없이 담은 단지는 비교하는 면적대에서 가장 많이 거래된 평형으로 본다
+    const inBand = !x.area && x.cmp && d.areas.find((z) => !z.partialOnly && z.count > 0 && window.Finder.bandOf(Number(z.area)) === x.band);
+    const s = watchSale(w, d, since), p = watchSale({ ...x, area: x.area || inBand?.area }, d, since); // p: 보여 줄 가격
+    if (x.watched && s.fresh.length) freshOf.set(i, s.fresh.length);
+    a.dataset.area = p.main.area;
+    put(x.watched ? watchBadges({ ...s, ...events }) : '', p.recentPrice, ` · ${fmtArea(p.main.area)} · 최근 계약 ${fmtDate(p.last.date)} · <span class="nw">최고가 대비 ${delta(p.recentPrice / p.main.maxPrice - 1)}</span>`);
+  };
+  // 지역 파일이 커서 두 곳씩, 위에 보이는 단지의 지역부터 받는다
+  const codes = [...new Set(list.map((x) => x.code))];
+  const recentP = nWatch && !J ? getRecent() : null;
+  await Promise.all([0, 1].map(async () => {
+    while (codes.length) {
+      const code = codes.shift();
+      await Promise.all(list.map(async (x, i) => {
+        if (x.code !== code) return;
+        let d;
+        try { d = await getApt(x.code, x.key, 36, J); } catch (e) { d = { error: e.message }; }
+        const recent = await recentP;
+        if (gone()) return;
+        try { fill(x, i, d, recent); } catch (e) { fill(x, i, { error: e.message }, recent); }
+      }));
+      if (gone()) return;
+    }
+  }));
+  if (gone() || !freshOf.size) return;
+  const hidden = [...freshOf.keys()].filter((i) => i >= MINE_ROWS).length;
+  if (hidden) document.getElementById('mineMore').innerHTML = ` <span class="tag new">새로 확인 ${hidden}곳</span>`;
+  metrics.track('watch_change_available', { b: buildId(), c: freshOf.size, t: [...freshOf.values()].reduce((a, b) => a + b, 0) });
+}
+
+// home: 주소 없이 연 첫 화면. 내 후보가 있으면 내 후보 → 시장 요약 → 새 거래 순서로 보여 준다
+async function viewOverview(group, id, home) {
+  const mine = home && mineList().length > 0;
   const J = isJ();
   const I = (r) => (J ? jInd(r) : r.ind); // 가격·거래량 지표 (전세 보기는 전세 거래로 계산한 값)
   const cols = J ? OV_J_COLS : OV_COLS, sortKey = J ? 'overviewJ' : 'overview';
   const regions = state.meta.regions.filter((r) => r.group === group);
   // 지난번에 실패한 지역은 다시 시도
   regions.forEach((r) => { if (state.overview[r.code]?.error) delete state.overview[r.code]; });
-  app.innerHTML = `
-    <h1>${esc(group)} 지역별 ${J ? '전세' : '시세'} 트렌드 ${tip(J
+  const h = mine ? 'h2' : 'h1';
+  const lead = '<p class="lead" id="ovLead"></p><p class="muted" id="rebLead"></p>';
+  app.innerHTML = `${home ? '<div id="mine"></div>' : ''}
+    <${h} class="ov-title">${esc(group)} 지역별 ${J ? '전세' : '시세'} 트렌드 ${tip(J
       ? '전세 실거래 평당 보증금의 3개월 이동평균 기준 (단지 구성 보정, 신고 진행 중인 지난달·같은 날 몰린 일괄 계약 제외). 월세·반전세는 넣지 않아요. 거래량은 최근 3개월 월평균 전세 계약 수를 과거 36개월 월 계약 수의 중위값과 비교해요. 전세가율은 평당 전세가 ÷ 평당 매매가예요.'
-      : '실거래 평당가의 3개월 이동평균 기준 (단지 구성 보정, 신고 진행 중인 지난달·통매각 같은 일괄 거래 제외). 거래량은 최근 3개월 월평균 거래 수를 과거 36개월 월 거래 수의 중위값과 비교해요. 신고가 비율은 최근 3개월 거래 중 같은 단지·평형의 이전 최고가를 넘은 거래 비중으로, 시장이 달아오르면 가장 먼저 올라가요.')}</h1>
+      : '실거래 평당가의 3개월 이동평균 기준 (단지 구성 보정, 신고 진행 중인 지난달·통매각 같은 일괄 거래 제외). 거래량은 최근 3개월 월평균 거래 수를 과거 36개월 월 거래 수의 중위값과 비교해요. 신고가 비율은 최근 3개월 거래 중 같은 단지·평형의 이전 최고가를 넘은 거래 비중으로, 시장이 달아오르면 가장 먼저 올라가요.')}</${h}>
+    ${mine ? lead : ''}
     <div id="guide"></div>
     ${J ? `<p class="muted">${SALE_ONLY_NOTE}</p>` : '<div id="feed"></div>'}
     <div class="card region-filter"><label>구·시 찾기 <input id="regionQuery" type="search" placeholder="예: 성북구"></label>
@@ -1600,8 +1696,7 @@ async function viewOverview(group, id) {
       <details><summary>비교할 지역 선택</summary><div class="region-options">${regions.slice().sort((a, b) => a.name.localeCompare(b.name, 'ko')).map((r) => `<label><input type="checkbox" name="regionCode" value="${r.code}">${esc(r.name)}</label>`).join('')}</div></details>
       <button id="resetRegions">필터 초기화</button></div>
     <p class="muted">♥ 좋아요는 이 브라우저에 저장됩니다. 단지는 ★ 관심단지로 저장할 수 있어요.</p>
-    <p class="lead" id="ovLead"></p>
-    <p class="muted" id="rebLead"></p>
+    ${mine ? '' : lead}
     ${J ? '' : `<p class="muted" id="forecastNote"></p>
     <details class="card candidate-note"><summary>최근 상승·거래 신호 (실험) — 계산 기준</summary><p>3개월 가격 흐름 25점 · 12개월 가격 흐름 25점 · 36개월 중위 대비 거래량 30점 · 전세가율 20점, 100점 만점으로 현재 관측 지표를 비교합니다. 점수가 높을수록 최근 가격 상승과 거래 증가가 뚜렷하다는 뜻입니다. 표의 점수를 누르면 항목별 점수가 보입니다. 5년 후 급등 확률이나 예상 수익률은 아니며, 장기 예측 성능은 아직 검증되지 않았습니다.</p><p>완성월 36개월 이상, 거래가 있는 달 30개월 이상, 최근 월평균 거래 10건 이상일 때 표시합니다. 수집 누락이 있는 지역은 점수를 표시하지 않습니다. 공급·교통·정비사업은 아직 반영하지 않았습니다.</p></details>
     <div class="card">
@@ -1611,9 +1706,10 @@ async function viewOverview(group, id) {
     </div>`}
     <div id="macro"></div>
     <div class="card"><div class="row"><h2 style="margin:0">지역별 지표</h2><span class="muted" id="ovBasis" style="font-size:12px"></span><span class="spacer"></span><span id="ovSort"></span></div><div class="table-wrap mcards"><table><thead></thead><tbody></tbody></table></div></div>`;
-  renderGuide();
+  if (home) renderMine(id);
+  if (!mine) renderGuide(); // 비교 후보만 담은 사람에게도 첫 방문 안내는 띄우지 않는다
   renderMacro(id);
-  if (!J) renderFeed(group, id);
+  if (!J) renderFeed(group, id, mine);
 
   const rows = regions.map((r) => ({ ...r, ...(state.overview[r.code] || {}) }));
   const thead = app.querySelector('thead'), tbody = app.querySelector('tbody');
@@ -3049,6 +3145,41 @@ async function compareHeldProfile(h) {
   return col(a, mine) + col(b, now);
 }
 
+// 관심단지 한 곳의 매매 요약 (관심단지 화면과 첫 화면의 '내 후보'가 같이 쓴다). d: getApt 결과, since: 마지막으로 확인한 빌드
+const inWatchArea = (w) => (t) => !w.area || A.areaKey(t.area) === w.area; // 관심 평형을 저장했으면 변화는 그 평형만 센다
+function watchSale(w, d, since) {
+  const no = state.meta.buildNo, inArea = inWatchArea(w);
+  // 관심 평형이 최근 3년 매매에 없으면(전세만 있거나 이번 달에만 있거나 오래전 거래만 있음) 주력 평형으로 요약한다
+  const picked = w.area && d.areas.find((a) => a.area === w.area && !a.partialOnly && a.count > 0);
+  const main = picked || d.areas[0];
+  const tr = d.trades.filter((t) => !t.bulk && A.areaKey(t.area) === main.area);
+  const recentPrice = median(tr.slice(-3).map((t) => t.price));
+  // 이번 달(신고 진행 중) 거래는 시세·지표에는 넣지 않지만 새로 확인된 거래와 신고가 비교에는 넣는다
+  const withCur = [...d.trades, ...d.partial].filter((t) => !t.bulk);
+  // 새로 확인된 거래: 마지막으로 확인한 빌드 뒤에 처음 확인된 거래. 확인 기록이 없으면 지금 빌드부터 센다
+  const isFresh = (t) => no && t.firstSeen > since;
+  const fresh = withCur.filter((t) => isFresh(t) && inArea(t)).sort((a, b) => b.date.localeCompare(a.date));
+  const otherFresh = withCur.filter((t) => isFresh(t) && !inArea(t)).length;
+  // 신고가: 같은 평형에서 확인 시점까지 본 거래의 최고가를 넘은 새 거래. 이전 거래가 없는 평형은 세지 않는다.
+  // 이 지역 매매 수집에 실패한 달이 있으면 이전 최고가가 빠졌을 수 있어 판정하지 않는다 (빌드의 tradeChanges와 같은 기준)
+  const complete = !tradeMissing(w.code);
+  const isHigh = (t) => {
+    if (!complete) return false;
+    const prior = withCur.filter((o) => !isFresh(o) && A.areaKey(o.area) === A.areaKey(t.area)).map((o) => o.price);
+    return prior.length && t.price > Math.max(...prior);
+  };
+  // 최근 계약도 요약한 평형 기준 (그 평형 거래가 모두 일괄 거래면 단지 전체)
+  const sameArea = withCur.filter((t) => A.areaKey(t.area) === main.area);
+  const last = (sameArea.length ? sameArea : withCur).reduce((a, b) => (b.date > a.date ? b : a));
+  return { picked, main, recentPrice, fresh, otherFresh, complete, isHigh, high: fresh.filter(isHigh), sameArea, last };
+}
+// 사라진 거래(해제·정정)와 급등은 최근 30일 변화 목록에서 찾는다
+function watchEvents(w, recent, since) {
+  const mine = (recent?.items || []).filter((x) => x.code === w.code && x.key === w.key && x.b > since && inWatchArea(w)(x));
+  return { gone: mine.filter((x) => x.type === 'del').sort((a, b) => b.date.localeCompare(a.date)), surge: mine.filter((x) => x.type === 'surge') };
+}
+const watchBadges = ({ fresh = [], high = [], gone = [], surge = [] }) => `${fresh.length ? `<span class="tag new">새로 확인 ${fresh.length}건</span>` : ''}${high.length ? `<span class="tag high">신고가 ${high.length}건</span>` : ''}${surge.length ? `<span class="tag high">${surgeName(surge[0].basis)}</span>` : ''}${gone.length ? `<span class="tag">삭제 ${gone.length}건</span>` : ''}`;
+
 async function viewWatch(id) {
   const saved = watch.list();
   const no = state.meta.buildNo;
@@ -3100,12 +3231,7 @@ async function viewWatch(id) {
   await Promise.all(list.map(async (w, i) => {
     const el = document.getElementById(`w${i}`);
     const since = w.checked ?? no;
-    // 관심 평형을 저장했으면 변화(새 거래·신고가·급등·삭제)는 그 평형만 센다
-    const inArea = (t) => !w.area || A.areaKey(t.area) === w.area;
-    // 사라진 거래(해제·정정)와 급등은 최근 30일 변화 목록에서 찾는다. 남은 거래가 없는 단지도 삭제 내역은 보여 준다
-    const mine = (recent?.items || []).filter((x) => x.code === w.code && x.key === w.key && x.b > since && inArea(x));
-    const gone = mine.filter((x) => x.type === 'del').sort((a, b) => b.date.localeCompare(a.date));
-    const surge = mine.filter((x) => x.type === 'surge');
+    const { gone, surge } = watchEvents(w, recent, since); // 남은 거래가 없는 단지도 삭제 내역은 보여 준다
     const goneLines = [
       ...gone.slice(0, 2).map((x) => `<li class="muted"><s>${tradeLine(x)}</s> 삭제</li>`),
       gone.length > 2 ? `<li class="muted">삭제 외 ${gone.length - 2}건</li>` : '',
@@ -3128,28 +3254,8 @@ async function viewWatch(id) {
     try {
       if (isStale(id)) return;
       if (J) { jeonseCard(w, i, el, d); return; }
-      // 관심 평형이 최근 3년 매매에 없으면(전세만 있거나 이번 달에만 있거나 오래전 거래만 있음) 주력 평형으로 요약한다
-      const picked = w.area && d.areas.find((a) => a.area === w.area && !a.partialOnly && a.count > 0);
-      const main = picked || d.areas[0];
-      const tr = d.trades.filter((t) => !t.bulk && A.areaKey(t.area) === main.area);
-      const recentPrice = median(tr.slice(-3).map((t) => t.price));
-      const market = d.trades.filter((t) => !t.bulk);
-      // 이번 달(신고 진행 중) 거래는 시세·지표에는 넣지 않지만 새로 확인된 거래와 신고가 비교에는 넣는다
-      const withCur = [...market, ...d.partial.filter((t) => !t.bulk)];
-      // 새로 확인된 거래: 마지막으로 확인한 빌드 뒤에 처음 확인된 거래. 확인 기록이 없으면 지금 빌드부터 센다
-      const isFresh = (t) => no && t.firstSeen > since;
-      const fresh = withCur.filter((t) => isFresh(t) && inArea(t)).sort((a, b) => b.date.localeCompare(a.date));
-      const otherFresh = withCur.filter((t) => isFresh(t) && !inArea(t)).length;
-      // 신고가: 같은 평형에서 확인 시점까지 본 거래의 최고가를 넘은 새 거래. 이전 거래가 없는 평형은 세지 않는다.
-      // 이 지역 매매 수집에 실패한 달이 있으면 이전 최고가가 빠졌을 수 있어 판정하지 않는다 (빌드의 tradeChanges와 같은 기준)
-      const complete = !tradeMissing(w.code);
-      const isHigh = (t) => {
-        if (!complete) return false;
-        const prior = withCur.filter((o) => !isFresh(o) && A.areaKey(o.area) === A.areaKey(t.area)).map((o) => o.price);
-        return prior.length && t.price > Math.max(...prior);
-      };
-      const high = fresh.filter(isHigh);
-      const badges = `${fresh.length ? `<span class="tag new">새로 확인 ${fresh.length}건</span>` : ''}${high.length ? `<span class="tag high">신고가 ${high.length}건</span>` : ''}${surge.length ? `<span class="tag high">${surgeName(surge[0].basis)}</span>` : ''}${gone.length ? `<span class="tag">삭제 ${gone.length}건</span>` : ''}`;
+      const { picked, main, recentPrice, fresh, otherFresh, complete, isHigh, high, sameArea, last } = watchSale(w, d, since);
+      const badges = watchBadges({ fresh, high, gone, surge });
       if (fresh.length) { el.dataset.fresh = fresh.length; changed.push(fresh.length); }
       if (fresh.length || otherFresh || gone.length) document.getElementById('checkAll')?.removeAttribute('hidden');
       const lines = [
@@ -3160,9 +3266,6 @@ async function viewWatch(id) {
         fresh.length && !complete ? '<li class="muted">일부 달의 매매를 받지 못해 신고가는 판정하지 않았어요</li>' : '',
         otherFresh ? `<li class="muted">다른 평형에서 새로 확인 ${otherFresh}건</li>` : '',
       ].filter(Boolean);
-      // 최근 계약도 요약한 평형 기준 (그 평형 거래가 모두 일괄 거래면 단지 전체)
-      const sameArea = withCur.filter((t) => A.areaKey(t.area) === main.area);
-      const last = (sameArea.length ? sameArea : withCur).reduce((a, b) => (b.date > a.date ? b : a));
       if (i < CMP_MAX) cmp[i] = { name: w.name, series: main.series.map((r) => ({ ym: r.ym, v: r.ma == null ? null : r.ma / (Number(main.area) / PYEONG) })) };
       el.innerHTML = `
         <div class="row"><b>${esc(w.name)}</b>${badges}<span class="spacer"></span><span class="muted">${esc(w.region)}</span></div>
