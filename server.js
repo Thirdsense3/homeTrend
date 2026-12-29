@@ -10,6 +10,8 @@ const { getReb } = require('./lib/reb');
 const policies = require('./lib/policies');
 const supply = require('./lib/supply');
 const finder = require('./lib/finder');
+const developments = require('./lib/developments');
+const renewal = require('./lib/renewal');
 const regions = require('./data/regions.json');
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -17,6 +19,7 @@ const PUBLIC = path.join(__dirname, 'public');
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png' };
 
 const clampMonths = (v, def) => Math.min(240, Math.max(13, Number(v) || def));
+const readData = (file) => JSON.parse(fs.readFileSync(path.join(__dirname, 'data', file), 'utf8'));
 const regionOf = (code) => regions.find((r) => r.code === code);
 let macroCache = null;
 let rebCache = null;
@@ -95,6 +98,19 @@ const routes = [
   // 정책 자료 (data/policies.json). 고친 내용이 바로 보이게 매번 읽고 검사한다
   [/^\/api\/policies$/, async () => policies.validate(JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'policies.json'), 'utf8')), regions)],
 
+  // 호재 자료 (data/developments.json, 매번 읽고 검사한다)와 단지·역 좌표 (scripts/coords/build.py로 만든 파일)
+  [/^\/api\/developments$/, async () => {
+    const st = readData('stations.json').items;
+    return developments.publish(developments.validate(readData('developments.json'), regions, st), st);
+  }],
+  [/^\/api\/renewal$/, async () => renewal.validate(readData('renewal.json'), regions)],
+  [/^\/api\/stations$/, async () => readData('stations.json')],
+  [/^\/api\/coords\/(\d{5})$/, async ([code]) => {
+    if (!regionOf(code)) throw notFound();
+    const { license, attribution, regions: by } = readData('complex-coords.json');
+    return { license, attribution, apts: by[code] || {} };
+  }],
+
   // 입주 예정 물량 (data/supply.csv + supply.json). 정책 자료처럼 매번 읽고 검사한다
   [/^\/api\/supply$/, async () => {
     const ym = currentYm();
@@ -119,7 +135,7 @@ function notFound(msg = 'not found') {
 
 function serveStatic(res, pathname) {
   // 분석 모듈은 서버와 브라우저가 같은 파일을 쓴다
-  const shared = ['/analyze.js', '/complexes.js', '/profile.js', '/vault.js', '/loan.js', '/finder.js'].includes(pathname);
+  const shared = ['/analyze.js', '/complexes.js', '/profile.js', '/vault.js', '/loan.js', '/finder.js', '/nearby.js'].includes(pathname);
   const file = shared
     ? path.join(__dirname, 'lib', path.basename(pathname))
     : path.normalize(path.join(PUBLIC, pathname === '/' ? 'index.html' : pathname));
