@@ -105,7 +105,11 @@ function unpack(p, months, code) {
   const from = Number(yms[0] + '01');
   const apts = p.apts;
   // 조회 기간 밖 단지도 포함해 옛 링크와 관심단지의 주소를 확인한다.
-  (state.complexes ||= {})[code] = apts.map(([dong, apt, built, jibun]) => ({ dong, apt, jibun }));
+  // 전세에만 나오는 옛 이름은 대표 단지로 잇는다 (빌드에서 이미 이은 파일이면 그대로)
+  const all = apts.map(([dong, apt, built, jibun]) => ({ dong, apt, jibun }));
+  const soldIds = new Set(p.t.map((r) => r[0])), sold = all.filter((_, i) => soldIds.has(i));
+  (state.complexes ||= {})[code] = A.linkRents(code, all, sold);
+  const link = (rows) => A.linkRents(code, A.normalizeRows(code, rows), sold);
   // firstSeen: 이 거래를 처음 확인한 데이터 빌드 번호 (0 = 이력을 쌓기 전부터 있던 거래)
   // 조회 기간(완성된 달) 뒤의 거래는 이번 달(신고 진행 중) 거래다. 지표·차트에 섞이지 않게 partial로 따로 둔다
   const to = Number(p.yms[p.yms.length - 1] + '31');
@@ -123,7 +127,7 @@ function unpack(p, months, code) {
     lease: lease === 1 ? '신규' : lease >= 2 ? '갱신' : '', renewRight: lease === 3, prev: prev || 0,
   }));
   const rents = rentRows.filter((r) => !r.partial), partialRents = rentRows.filter((r) => r.partial);
-  return { yms, trades: A.normalizeRows(code, trades), partial: A.normalizeRows(code, partial), rents: A.normalizeRows(code, rents), partialRents: A.normalizeRows(code, partialRents) };
+  return { yms, trades: A.normalizeRows(code, trades), partial: A.normalizeRows(code, partial), rents: link(rents), partialRents: link(partialRents) };
 }
 // 지역 원본은 한 번 받아 메모리에 두고, 지역·단지 화면 모두 여기서 계산
 async function getRaw(code, months) {
@@ -4873,7 +4877,9 @@ window.addEventListener('storage', (e) => { if (e.key === MEMO_KEY) memoChanged(
 // 담은 후보는 이 브라우저에만 둔다. 주소에는 단지와 면적만 넣고, 측정에는 이 화면을 썼는지도 보내지 않는다
 const CMP_KEY = 'homeTrend.compare';
 const cmpStore = {
-  get() { try { return window.Compare.normalize(JSON.parse(localStorage.getItem(CMP_KEY))); } catch (_) { return window.Compare.normalize(null); } },
+  // 예전 이름으로 담은 후보는 대표 단지로 바꾼다. 같은 단지가 되면 하나만 남는다 (지역 데이터를 받은 뒤부터)
+  canon(v) { return v && window.Compare.normalize({ ...v, items: v.items.map((x) => ({ ...x, key: A.canonicalKey(x.code, x.key, state.complexes?.[x.code]) })) }); },
+  get() { try { return this.canon(window.Compare.normalize(JSON.parse(localStorage.getItem(CMP_KEY)))); } catch (_) { return window.Compare.normalize(null); } },
   set(v) { try { localStorage.setItem(CMP_KEY, JSON.stringify(window.Compare.normalize(v))); drawCmpTab(); return true; } catch (_) { return false; } },
   has(code, key) { key = A.canonicalKey(code, key, state.complexes?.[code]); return this.get().items.some((x) => x.code === code && x.key === key); },
   // 담거나 뺀다. 처음 담는 단지의 면적으로 비교할 면적대를 정한다. 결과: 'on' | 'off' | 'full' | 'fail'
@@ -4908,7 +4914,7 @@ app.addEventListener('click', (e) => {
 const CMP_DEVS = 4; // 칸 하나에 보여 줄 호재 수
 async function viewCompare(parts, id) {
   const Cp = window.Compare, Ln = window.Loan, Fd = window.Finder, Sc = window.Score, N = window.Nearby, Mm = window.Memo;
-  const fromUrl = Cp.parse(parts);
+  const fromUrl = cmpStore.canon(Cp.parse(parts)); // 담아 둔 후보와 같은 이름으로 견준다
   const mineNow = cmpStore.get();
   if (fromUrl && !mineNow.items.length) cmpStore.set(fromUrl);
   let cur = fromUrl || mineNow;
