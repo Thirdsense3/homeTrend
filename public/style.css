@@ -607,3 +607,7 @@ ul.changes a { color: var(--series-1); text-decoration: none; }
   .cmp { min-width: calc(76px + var(--n) * 140px); }
   .cmp th:first-child { width: 76px; padding-left: 10px; }
 }
+
+/* 전세 신규·갱신 (로드맵 17번) */
+.lease-lead { margin: 0 0 8px; }
+#apLease button { white-space: nowrap; }
