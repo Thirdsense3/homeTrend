@@ -8,8 +8,9 @@ const A = window.Analyze;
 // ---------- 유틸 ----------
 const api = async (p) => {
   const r = await fetch(p);
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || r.statusText);
+  const j = await r.json().catch(() => null);
+  if (!r.ok) throw new Error(j?.error || r.statusText);
+  if (!j) throw new Error('자료를 읽지 못했습니다'); // 200인데 JSON이 아닌 응답 (빈 자료로 넘기지 않는다)
   return j;
 };
 
@@ -2280,7 +2281,7 @@ const outLink = (url, label) => `<a href="${esc(url)}" target="_blank" rel="noop
 // 서울 재개발·재건축 (data/renewal.json, 서울시 분기 자료). 단계 이름은 파일의 표기를 풀어 쓴다
 const RENEWAL_STAGES = { 착공: '착공', 관리처분: '관리처분인가', 사업시행: '사업시행인가', 건축심의: '건축심의', 조합설립: '조합설립인가', 추진위: '추진위원회', 구역지정: '구역지정' };
 const renewalAsOf = (rn) => `${devDate(rn.asOf)} 말`;
-const RENEWAL_NOTE = '서울시가 분기마다 내는 정비사업 추진현황을 그대로 옮겼어요. 날짜는 그 단계에 처음 이른 날이고, 그 뒤에 바뀐 단계는 다음 자료가 나올 때 반영돼요. 세대수는 임대를 포함한 계획이고 바뀔 수 있어요. 가격에 미칠 영향은 해석하지 않아요.';
+const RENEWAL_NOTE = '서울시가 분기마다 내는 정비사업 추진현황을 그대로 옮겼어요. 날짜는 그 단계에 처음 이른 날로 적힌 것이고, 그 뒤에 바뀐 단계는 다음 자료가 나올 때 반영돼요. 세대수는 임대를 포함한 계획이고 바뀔 수 있어요. 가격에 미칠 영향은 해석하지 않아요.';
 function renewalTable(rows, dist) {
   const homes = (n) => (n ? n.toLocaleString() : '–');
   return `<div class="table-wrap mcards"><table><thead><tr><th class="l">구역</th>${dist ? '<th>직선거리</th>' : ''}<th class="l">단계</th><th class="l">종류</th><th>기존 → 계획 세대수</th></tr></thead><tbody>
@@ -2289,7 +2290,7 @@ function renewalTable(rows, dist) {
 }
 function renewalRegion(code, region, rn) {
   if (region.group !== '서울') return '<p class="muted tv-note">재개발·재건축은 서울 자료만 있어요</p>';
-  if (!rn) return '';
+  if (!rn) return '<p class="muted tv-note">재개발·재건축 자료를 불러오지 못했어요</p>';
   const list = rn.items.filter((p) => p.code === code);
   if (!list.length) return '';
   const by = Object.keys(RENEWAL_STAGES).map((s) => [s, list.filter((p) => p.stage === s).length]).filter(([, n]) => n);
@@ -2301,7 +2302,12 @@ function renewalRegion(code, region, rn) {
 
 function devCard(code, region, dev, rn) {
   const box = document.getElementById('devCard');
-  if (!box || !dev) return;
+  if (!box) return;
+  const renewal = renewalRegion(code, region, rn);
+  if (!dev) { // 한쪽을 못 받아도 받은 쪽은 보인다
+    if (rn && renewal) box.innerHTML = `<div class="card"><h2>호재</h2><p class="muted">교통·택지 자료를 불러오지 못했어요.</p>${renewal}</div>`;
+    return;
+  }
   const list = devOf(dev, code);
   box.innerHTML = `<div class="card">
     <h2>호재 <span class="muted">교통·택지·업무지구 ${list.length}건</span> ${tip(DEV_NOTE)}</h2>
@@ -2314,7 +2320,7 @@ function devCard(code, region, dev, rn) {
       ${outLink(p.source, '원문 보기')}
     </li>`).join('')}</ul>` : `<p class="muted">${esc(region.name.replace(/ \(.+\)/, ''))}에 정리해 둔 사업이 아직 없어요. 호재가 없다는 뜻은 아니에요.</p>`}
     <p class="muted tv-note">${fullDate(dev.updated)} 확인</p>
-    ${renewalRegion(code, region, rn)}
+    ${renewal}
   </div>`;
 }
 
@@ -2331,11 +2337,16 @@ function renewalNear(code, apt, at, rn) {
 
 function nearbyCard(code, key, apt, dev, st, co, rn) {
   const box = document.getElementById('nearbyCard');
-  if (!box || !dev || !st || !co) return;
-  const at = Object.hasOwn(co.apts, key) ? co.apts[key] : null;
+  if (!box) return;
+  const at = co && Object.hasOwn(co.apts, key) ? co.apts[key] : null;
+  const renewal = renewalNear(code, apt, at, rn);
+  if (!dev || !st || !co) { // 재개발·재건축은 지번과 동으로 찾으므로 다른 자료를 못 받아도 보인다
+    if (renewal) box.innerHTML = `<div class="card"><h2>가까운 역·호재</h2><p class="muted" style="margin:0">역·호재 자료를 불러오지 못했어요.</p>${renewal}</div>`;
+    return;
+  }
   const link = `<a href="#/r/${code}">${esc(regionShort(code))} 호재 전체 보기</a>`;
   if (!at) {
-    box.innerHTML = `<div class="card"><h2>가까운 역·호재</h2><p class="muted" style="margin:0">이 단지는 위치 자료가 없어 거리를 계산하지 못했어요. ${link}</p>${renewalNear(code, apt, null, rn)}</div>`;
+    box.innerHTML = `<div class="card"><h2>가까운 역·호재</h2><p class="muted" style="margin:0">이 단지는 위치 자료가 없어 거리를 계산하지 못했어요. ${link}</p>${renewal}</div>`;
     return;
   }
   const N = window.Nearby;
@@ -2349,7 +2360,7 @@ function nearbyCard(code, key, apt, dev, st, co, rn) {
     </tbody></table></div>` : '<p class="muted">위치를 아는 호재 중에는 반경 안에 있는 것이 없어요.</p>'}
     ${noPoint.length ? `<p class="muted tv-note">이 지역 사업 중 위치 자료가 없는 역·지구가 있어 거리 계산에서 일부나 전부 빠진 것: ${noPoint.map((p) => esc(p.name)).join(', ')}</p>` : ''}
     <p class="muted tv-note">새로 짓는 역은 위치 자료가 없어 빠질 수 있어요. ${link} · 위치 자료 ${outLink('https://www.openstreetmap.org/copyright', '© OpenStreetMap contributors')}, ${outLink('https://docs.overturemaps.org/attribution/', 'Overture Maps')}</p>
-    ${renewalNear(code, apt, at, rn)}
+    ${renewal}
   </div>`;
 }
 

@@ -14,21 +14,39 @@ import openpyxl
 import shapely
 from shapely import wkb
 
-from build import JIBUN, ROOT, dist, fetch, jibun_point, listing
+from build import JIBUN, ROOT, dist, fetch, jibun_point, listing, mean
 
 SOURCE = 'https://data.seoul.go.kr/dataList/OA-22856/F/1/datasetView.do'
-# 추진단계 → 그 단계에 처음 이른 날의 열 (없으면 다음 열: 변경·최종)
-STAGE_COLS = {'구역지정': (11, 12), '추진위': (13,), '조합설립': (14,), '건축심의': (15,), '사업시행': (16, 17), '관리처분': (18, 19), '착공': (22,)}
+# 추진단계 → 그 단계에 처음 이른 날의 열. 최초가 비고 변경만 있으면 처음 이른 날을 모르는 것이라 비운다
+STAGE_COLS = {'구역지정': 11, '추진위': 13, '조합설립': 14, '건축심의': 15, '사업시행': 16, '관리처분': 18, '착공': 22}
 HEAD = {2: '자치구', 3: '구역명', 4: '위치', 6: '사업방법', 9: '사업추진단계', 10: '기존 가구수(멸실량)', 11: '추진단계', 23: '공급형태별 건립세대수 (공급량)'}
 HEAD3 = {11: '구역지정', 13: '추진위원회', 14: '조합설립인가', 15: '건축심의', 16: '사업시행인가', 18: '관리처분', 20: '이주', 22: '착공'}
 
 
+# 파일의 위치에는 행정동이 섞여 있다. 실거래 자료와 잇도록 법정동으로 바꾼다. 숫자나 '본'을 규칙으로 떼면
+# 법정동인 '본동'·'성수동1가'가 망가지므로 확인한 것만 적는다. '서소문'·'가리봉'은 원문에 '동'이 빠진 것이다
+LEGAL = {
+    ('중구', '청구동'): '신당동', ('중구', '서소문'): '서소문동', ('광진구', '중곡4동'): '중곡동', ('광진구', '자양4동'): '자양동',
+    ('중랑구', '망우본동'): '망우동', ('중랑구', '면목본동'): '면목동', ('중랑구', '면목5동'): '면목동', ('중랑구', '면목7동'): '면목동',
+    ('중랑구', '중화1동'): '중화동', ('중랑구', '중화2동'): '중화동', ('노원구', '중계본동'): '중계동', ('도봉구', '쌍문2동'): '쌍문동',
+    ('양천구', '목2동'): '목동', ('양천구', '신월5동'): '신월동', ('양천구', '신월7동'): '신월동', ('구로구', '가리봉'): '가리봉동',
+    ('금천구', '독산2동'): '독산동', ('금천구', '시흥1동'): '시흥동',
+    ('관악구', '보라매동'): '봉천동', ('관악구', '조원동'): '신림동', ('관악구', '미성동'): '신림동',
+}
+
+
 def address(text, gu):
-    """'양천구신정동1200' → ('신정동', '1200'), '한강로2가2-116' → ('한강로2가', '2-116')"""
-    t = re.sub(r'\s+', '', text or '')
-    if t.startswith(gu): t = t[len(gu):]
-    m = re.match(r'([가-힣]+?\d*(?:동|가|로)(?:\d+가)?)(\d+(?:-\d+)?)(?![-\d])', t)
-    return (m[1], m[2]) if m else (None, None)
+    """위치1에서 (법정동, 지번). '양천구신정동1200' → ('신정동', '1200'), '망우본동461-12' → ('망우동', '461-12')
+    동이나 지번이 분명하지 않으면 (None, None): 도로명('한강로160'), 동·호수('123-4동'), 산 지번"""
+    short = '|'.join(d for g, d in LEGAL if g == gu and not d.endswith('동')) or '(?!)'
+    m = re.match(rf'\s*(?:서울(?:특별시|시)?\s*)?(?:{gu}\s*)?((?:{short})(?=\d)|[가-힣]+?(?:[동로]\d+가|\d*동))\s*(\d+(?:-\d+)?)(?![-\d]|번?길|[동층호가로])', text or '')
+    return (LEGAL.get((gu, m[1]), m[1]), m[2]) if m else (None, None)
+
+
+def middle(points, limit=500):
+    """모든 점이 서로 limit(m) 안이면 가운데, 아니면 None (순서와 상관없게 모든 쌍을 본다)"""
+    if not points or any(dist(p, q) >= limit for p in points for q in points): return None
+    return mean(points)
 
 
 def main():
@@ -75,19 +93,24 @@ def main():
         for h, ok in zip(hits, inside):
             if ok: by_jibun[(gu, h[2], h[3])].append(h)
 
-    items, stat = [], collections.Counter()
+    known = {code: {x[0] for x in xs} for code, xs in search.items()}
+    items, stat, check = [], collections.Counter(), set()
     for r in rows:
         gu, stage = r[2], r[9]
         code = regions[gu]['code']
         dong, jibun = address(r[4], gu)
-        if not dong: stat['지번을 읽지 못함'] += 1
+        if not dong:
+            stat['지번을 읽지 못함'] += 1
+            print(f'지번을 읽지 못함: {gu} {r[3]} ({r[4]})')
+        elif re.search(r'\d동$|.본동$', dong): raise SystemExit(f'행정동으로 보입니다. 법정동을 확인해 LEGAL에 적으세요: {gu} {dong} ({r[3]})')
+        elif dong not in known[code]: check.add(f'{gu} {dong}')
         ps = same.get((code, dong, jibun), [])
-        a1 = (sum(p[0] for p in ps) / len(ps), sum(p[1] for p in ps) / len(ps)) if ps and all(dist(ps[0], p) < 500 for p in ps) else None
+        a1 = middle(ps)
         jp = jibun_point(by_jibun.get((gu, dong, jibun)))
         a2 = jp[0] if jp and len(jp[1]) >= 2 else None
         at = None if a1 and a2 and dist(a1, a2) > 500 else a1 or a2
         stat['위치: 같은 지번 단지' if at and a1 else '위치: 같은 지번 장소' if at else '위치 없음'] += 1
-        day = next((r[i] for i in STAGE_COLS[stage] if isinstance(r[i], datetime.datetime)), None)
+        day = r[STAGE_COLS[stage]] if isinstance(r[STAGE_COLS[stage]], datetime.datetime) else None
         items.append({
             'id': str(r[0]), 'code': code, 'name': re.sub(r'\s+', ' ', str(r[3])).strip(), 'type': r[8], 'public': r[6] == '공공',
             'stage': stage, 'on': day.strftime('%Y-%m-%d') if day else None,
@@ -95,6 +118,8 @@ def main():
             'dong': dong, 'jibun': jibun, 'at': [round(at[1], 4), round(at[0], 4)] if at else None,
         })
     print(len(items), dict(stat), '날짜 없음', sum(not x['on'] for x in items))
+    # 아파트 거래가 없는 법정동일 수도, 새로 나온 행정동 이름일 수도 있다. 처음 보는 이름이면 LEGAL에 더한다
+    print('거래 자료에 없는 동:', ', '.join(sorted(check)))
     order = list(STAGE_COLS)
     number = lambda s: re.sub(r'\d+', lambda m: m[0].zfill(5), s)  # 1단지, 2단지, 10단지 순
     items.sort(key=lambda x: (x['code'], -order.index(x['stage']), number(x['name']), x['id']))
