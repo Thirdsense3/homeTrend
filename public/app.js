@@ -1630,7 +1630,7 @@ async function renderMine(id) {
   // 새 거래가 있음을 한 번 알린다. 동기화 등으로 같은 내용을 다시 그릴 때는 보내지 않는다
   const report = () => {
     const p = { b: buildId(), c: freshOf.size, t: [...freshOf.values()].reduce((a, b) => a + b, 0) };
-    if (!p.c || state.mineReported === JSON.stringify(p)) return;
+    if (!p.c || metrics.off() || state.mineReported === JSON.stringify(p)) return;
     state.mineReported = JSON.stringify(p);
     metrics.track('watch_change_available', p);
   };
@@ -1639,7 +1639,7 @@ async function renderMine(id) {
     if (!a) return;
     const i = +a.dataset.mine, x = list[i];
     if (freshOf.has(i)) { report(); metrics.track('watch_change_open', { b: buildId(), t: freshOf.get(i) }); } // 다른 지역을 받는 중에 눌러도 '있음'이 먼저 가게
-    if (a.dataset.area) state.aptArea = { ...(state.aptArea || {}), [`${x.code}:${x.key}`]: (x.watched && x.area) || a.dataset.area }; // 여기서 본 평형으로 단지 화면을 연다
+    if (a.dataset.area) state.aptArea = { ...(state.aptArea || {}), [`${x.code}:${x.key}`]: (x.watched && x.area) || a.dataset.area }; // 여기서 본 평형으로 단지 화면을 연다. 관심 평형에 이번 달 거래만 있으면 관심단지 화면처럼 관심 평형으로 연다
   });
   const fill = (x, i, d, recent) => {
     const a = el.querySelector(`[data-mine="${i}"]`);
@@ -1672,14 +1672,14 @@ async function renderMine(id) {
         try { d = await getApt(x.code, x.key, 36, J); } catch (e) { d = { error: e.message }; }
         const recent = await recentP;
         if (gone()) return;
+        // 예전 이름으로 저장된 단지는 지역 데이터를 받아야 대표 이름을 안다 → 달라졌으면 채우기 전에 합친 목록으로 다시 그린다
+        if (ids(mineList()) !== ids(list)) { renderMine(id); return; }
         try { fill(x, i, d, recent); } catch (e) { fill(x, i, { error: e.message }, recent); }
       }));
       if (gone()) return;
     }
   }));
   if (gone()) return;
-  // 예전 이름으로 저장된 단지는 지역 데이터를 받아야 대표 이름을 안다 → 달라졌으면 합친 목록으로 다시 그린다
-  if (ids(mineList()) !== ids(list)) { renderMine(id); return; }
   const hidden = [...freshOf.keys()].filter((i) => i >= MINE_ROWS).length;
   if (hidden) document.getElementById('mineMore').innerHTML = ` <span class="tag new">새로 확인 ${hidden}곳</span>`;
   report();
