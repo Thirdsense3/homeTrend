@@ -4877,8 +4877,9 @@ window.addEventListener('storage', (e) => { if (e.key === MEMO_KEY) memoChanged(
 // 담은 후보는 이 브라우저에만 둔다. 주소에는 단지와 면적만 넣고, 측정에는 이 화면을 썼는지도 보내지 않는다
 const CMP_KEY = 'homeTrend.compare';
 const cmpStore = {
-  // 예전 이름으로 담은 후보는 대표 단지로 바꿔 읽는다. 같은 단지가 되면 하나만 남는다
-  get() { try { const v = window.Compare.normalize(JSON.parse(localStorage.getItem(CMP_KEY))); return window.Compare.normalize({ ...v, items: v.items.map((x) => ({ ...x, key: A.canonicalKey(x.code, x.key, state.complexes?.[x.code]) })) }); } catch (_) { return window.Compare.normalize(null); } },
+  // 예전 이름으로 담은 후보는 대표 단지로 바꾼다. 같은 단지가 되면 하나만 남는다 (지역 데이터를 받은 뒤부터)
+  canon(v) { return v && window.Compare.normalize({ ...v, items: v.items.map((x) => ({ ...x, key: A.canonicalKey(x.code, x.key, state.complexes?.[x.code]) })) }); },
+  get() { try { return this.canon(window.Compare.normalize(JSON.parse(localStorage.getItem(CMP_KEY)))); } catch (_) { return window.Compare.normalize(null); } },
   set(v) { try { localStorage.setItem(CMP_KEY, JSON.stringify(window.Compare.normalize(v))); drawCmpTab(); return true; } catch (_) { return false; } },
   has(code, key) { key = A.canonicalKey(code, key, state.complexes?.[code]); return this.get().items.some((x) => x.code === code && x.key === key); },
   // 담거나 뺀다. 처음 담는 단지의 면적으로 비교할 면적대를 정한다. 결과: 'on' | 'off' | 'full' | 'fail'
@@ -4913,7 +4914,7 @@ app.addEventListener('click', (e) => {
 const CMP_DEVS = 4; // 칸 하나에 보여 줄 호재 수
 async function viewCompare(parts, id) {
   const Cp = window.Compare, Ln = window.Loan, Fd = window.Finder, Sc = window.Score, N = window.Nearby, Mm = window.Memo;
-  const fromUrl = Cp.parse(parts);
+  const fromUrl = cmpStore.canon(Cp.parse(parts)); // 담아 둔 후보와 같은 이름으로 견준다
   const mineNow = cmpStore.get();
   if (fromUrl && !mineNow.items.length) cmpStore.set(fromUrl);
   let cur = fromUrl || mineNow;
