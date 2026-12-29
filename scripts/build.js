@@ -1,12 +1,13 @@
 // 정적 사이트 빌드 (GitHub Pages용): dist/ 에 페이지 + 지역별 데이터 JSON 생성
 // 사용: npm run build  (BUILD_MONTHS=60 기본, MOLIT_API_KEY 없으면 데모 데이터)
 //   BUILD_HISTORY_MONTHS=120: 지역·단지 차트에 보여 줄 기간. 지표·예측·거래 이력은 BUILD_MONTHS로만 계산한다
+//   LEASE_REFILL_CALLS=5000: 계약 구분(신규·갱신)을 채우려고 하루(KST)에 쓸 전월세 요청 수. 0이면 다시 받지 않는다
 //   BACKFILL_MONTHS=1000: 한 번 빌드에서 새로 받을 과거 (지역 × 월) 수. 0이면 과거 자료를 받지 않는다
 require('../lib/env');
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
-const { getMonth, hasMonth, monthRange, currentYm, mode, pool, unreachable } = require('../lib/data');
+const { getMonth, hasMonth, lacksLease, refillLease, monthRange, currentYm, mode, pool, unreachable } = require('../lib/data');
 const { UnreachableError, EXIT_UNREACHABLE } = require('../lib/connection');
 const an = require('../lib/analyze');
 const { pack } = require('../lib/pack');
@@ -35,6 +36,9 @@ const OVERVIEW_MONTHS = 25;
 const HISTORY_MONTHS = Math.max(MONTHS, Number(process.env.BUILD_HISTORY_MONTHS) || 120);
 // 과거 자료는 일일 호출 한도(API마다 10,000회) 안에서 며칠에 나눠 받는다. 1,000개월이면 매매 약 1,000회, 전월세 약 1,000~3,000회
 const BACKFILL_MONTHS = process.env.BACKFILL_MONTHS == null ? 1000 : Number(process.env.BACKFILL_MONTHS) || 0;
+// 계약 구분 없이 받아 둔 전월세(2021-06부터)는 한 번 다시 받는다. 약 3,400개월이라 며칠에 나눠 받고, 그 뒤로는 다시 받을 달이 없다
+const LEASE_REFILL_CALLS = process.env.LEASE_REFILL_CALLS == null ? 5000 : Number(process.env.LEASE_REFILL_CALLS) || 0;
+const LEASE_REFILL_MS = 40 * 60 * 1000; // 한 번 빌드에서 쓸 시간. 배포가 너무 늦어지지 않게 한다
 // 이 비율 이상 실패하면 배포를 중단해 이전 사이트를 유지
 const MAX_FAIL_RATIO = 0.05;
 // 위 비율은 캐시로 읽은 달까지 세서, 평소 새로 받는 최근 달이 모두 실패해도 5%를 넘지 않을 수 있다.
@@ -124,6 +128,7 @@ function write(rel, data) {
         out.yms.unshift(ym);
         out.trades.unshift(...t);
         out.rents.unshift(...r);
+        if (lacksLease(ym, r)) leaseStale.push({ code, ym });
       } catch (e) {
         console.warn(`  [과거 자료 읽기 실패] ${code} ${ym}: ${e.message}`);
         break;
@@ -135,6 +140,8 @@ function write(rel, data) {
   let done = 0;
   const search = {};
   const olderCovered = {};
+  const leaseStale = []; // 계약 구분 없이 받아 둔 전월세 (지역, 월)
+  const leaseCount = { 신규: 0, 갱신: 0, '': 0 }; // 최근 6개 완성월 전세의 계약 구분 (빌드 로그)
   const panels = [];
   const finderFrom = finder.fromDate(yms), finderRegions = {}, finderMissing = [], scoreRegions = {}, scoreMissing = [];
   await pool(regions, 2, async (r) => {
@@ -142,6 +149,8 @@ function write(rel, data) {
     // all: 이번 달 포함 (이력·변화·지역 데이터 파일), trades: 완성된 달까지 (지표·예측). 지표 쪽 실패 판정도 완성된 달만 본다
     const all = tradeMonths.flatMap((m) => m.rows), trades = all.filter((t) => !isPartial(t));
     const allRents = rentMonths.flatMap((m) => m.rows), rents = allRents.filter((t) => !isPartial(t));
+    for (const m of rentMonths) if (m.ok && lacksLease(m.ym, m.rows)) leaseStale.push({ code: r.code, ym: m.ym });
+    for (const m of rentMonths.slice(-7, -1)) for (const t of m.rows) if (an.isJeonse(t)) leaseCount[t.lease || '']++;
     const failed = failures.some((f) => f.code === r.code && f.ym !== partialYm);
     // 이전 이력과 비교해 거래마다 처음 확인한 빌드 번호(firstSeen)를 붙인다. 성공한 달만 비교한다
     const prev = no ? ledger.read(r.code) : null;
@@ -293,9 +302,21 @@ function write(rel, data) {
     const covered = Object.values(olderCovered);
     console.log(`과거 자료: 지역별 ${Math.min(...covered)}~${Math.max(...covered)}/${olderYms.length}개월 반영`);
   }
+  const leaseTotal = leaseCount.신규 + leaseCount.갱신 + leaseCount[''];
+  if (leaseTotal) console.log(`전세 계약 구분 (최근 6개 완성월 ${leaseTotal.toLocaleString()}건): ${Object.entries(leaseCount).map(([k, n]) => `${k || '구분 없음'} ${(n / leaseTotal * 100).toFixed(1)}%`).join(' · ')}`);
+  // 계약 구분 채우기 (다음 빌드부터 반영). 모든 지역이 고르게 채워지도록 최근 달부터 받는다. 과거 자료처럼 실패해도 배포에는 영향이 없다
+  // 하루 한도를 나눠 쓰지 않도록, 채우다 멈춘 날에는 과거 자료를 받지 않는다. 몇 달만 실패하고 끝까지 갔으면 받는다
+  let leaseStopped = false;
+  if (LEASE_REFILL_CALLS > 0 && leaseStale.length) {
+    const started = Date.now();
+    const f = await refillLease(leaseStale, { limit: LEASE_REFILL_CALLS, today, maxMs: LEASE_REFILL_MS });
+    leaseStopped = !!f.stopped;
+    console.log(`전세 계약 구분 채우기: ${f.fetched}개월, 남은 ${f.left}개월, 오늘 요청 ${f.calls}회 (${Math.round((Date.now() - started) / 60000)}분)${f.stopped ? ` · 중단 (${f.stopped})` : ''}`);
+    f.failed.slice(0, 10).forEach((m) => console.warn(`  [계약 구분 실패] ${m}`));
+  }
   // 과거 자료 받아 두기 (다음 빌드부터 차트에 반영). 사이트 파일은 이미 다 썼으니 여기서 실패해도 배포에는 영향이 없다.
   // 실패는 배포 중단 판정(failures)에 넣지 않는다. 한도 초과 등으로 한 번이라도 실패하면 오늘은 그만 받는다
-  if (mode() === 'live' && BACKFILL_MONTHS > 0 && olderYms.length) {
+  if (mode() === 'live' && BACKFILL_MONTHS > 0 && olderYms.length && !leaseStopped) {
     let fetched = 0, stopped = null;
     const started = Date.now();
     // 모든 지역이 고르게 늘어나도록 최근 달부터 한 달씩 지역을 돌며 받는다
