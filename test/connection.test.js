@@ -41,34 +41,56 @@ test('응답이 없거나 본문 중간에 멈춰도 시간 초과로 끝난다'
   await assert.rejects(get(silent, { timeout: 100, timeoutMessage: '시간 초과', line }), /시간 초과/);
   const stalled = await serve(t, (req, res) => { res.writeHead(200, { 'Content-Length': 100 }); res.write('abc'); });
   await assert.rejects(get(stalled, { timeout: 100, timeoutMessage: '시간 초과', line }), /시간 초과/);
-  assert.deepEqual(calls, ['fail', 'fail']);
+  await new Promise((r) => setTimeout(r, 200)); // 소켓이 닫히며 늦게 오는 오류까지 기다린다
+  assert.deepEqual(calls, ['fail', 'fail'], '요청 하나는 한 번만 센다');
 });
 
-// 실제 빌드를 자료 서버에 연결되지 않는 환경처럼 돌린다 (시간은 100배 빠르게, 출력 폴더는 건드리지 않게)
+test('조금씩 계속 보내는 응답도 전체 제한 시간에 끝난다', { timeout: 5000 }, async (t) => {
+  let timer;
+  t.after(() => clearInterval(timer));
+  const url = await serve(t, (req, res) => { timer = setInterval(() => res.write('a'), 20); });
+  await assert.rejects(get(url, { timeout: 200, deadline: 400, timeoutMessage: '시간 초과' }), /시간 초과/);
+});
+
+// 자료 서버를 흉내 내어 실제 빌드를 돌린다 (시간은 100배 빠르게, 파일은 메모리에만. fixtures/unreachable.js)
+const MOLIT = 'apis.data.go.kr', REB = 'www.reb.or.kr';
 const build = (env) => new Promise((resolve) => {
   const p = spawn(process.execPath, ['-r', path.join(__dirname, 'fixtures', 'unreachable.js'), path.join(__dirname, '..', 'scripts', 'build.js')],
-    { env: { ...process.env, MOLIT_API_KEY: 'test', ECOS_API_KEY: '', REB_API_KEY: '', GITHUB_RUN_NUMBER: '', BUILD_CAN_RETRY: '', ...env } });
+    { env: { ...process.env, MOLIT_API_KEY: 'test', REB_API_KEY: 'test', ECOS_API_KEY: '', GITHUB_RUN_NUMBER: '', BUILD_CAN_RETRY: '', BUILD_MONTHS: '6', BUILD_HISTORY_MONTHS: '6', ...env } });
   let out = '';
   p.stdout.on('data', (c) => (out += c));
   p.stderr.on('data', (c) => (out += c));
-  p.on('close', (code) => resolve({ code, out }));
+  p.on('close', (code) => resolve({ code, out, requests: JSON.parse(out.match(/요청 (\{.*?\})/)[1]), done: /파일 완성/.test(out) }));
 });
 
 test('국토부에 연결되지 않으면 빌드를 일찍 멈춘다', { timeout: 60000 }, async () => {
-  const r = await build({ TEST_DOWN: 'apis.data.go.kr' });
+  const r = await build({ TEST_DOWN: MOLIT });
   assert.equal(r.code, 75, r.out);
   assert.match(r.out, /국토부 서버에 연결되지 않습니다/);
-  assert.ok(Number(r.out.match(/요청 (\d+)회/)[1]) < 20, r.out);
+  assert.ok(r.requests[MOLIT] < 20, r.out);
 });
 
-test('부동산원에 연결되지 않으면 다시 시도할 수 있을 때만 멈춘다', { timeout: 60000 }, async () => {
-  const env = { TEST_DOWN: 'www.reb.or.kr', REB_API_KEY: 'test' };
-  const retry = await build({ ...env, BUILD_CAN_RETRY: '1' });
-  assert.equal(retry.code, 75, retry.out);
-  assert.match(retry.out, /부동산원 서버에 연결되지 않습니다/);
-  // 마지막 시도: 부동산원 없이 국토부까지 간다 (여기서는 국토부도 막아 거기서 멈추는 것을 본다)
-  const last = await build({ ...env, TEST_DOWN: 'www.reb.or.kr,apis.data.go.kr' });
-  assert.equal(last.code, 75, last.out);
-  assert.match(last.out, /부동산원 지표 \d+개 지역 \(실패/);
-  assert.match(last.out, /국토부 서버에 연결되지 않습니다/);
+test('부동산원에 연결되지 않고 다시 시도할 수 있으면 국토부를 부르기 전에 멈춘다', { timeout: 60000 }, async () => {
+  const r = await build({ TEST_DOWN: REB, BUILD_CAN_RETRY: '1' });
+  assert.equal(r.code, 75, r.out);
+  assert.match(r.out, /부동산원 서버에 연결되지 않습니다/);
+  assert.ok(r.requests[REB] < 20 && !r.requests[MOLIT], r.out);
+});
+
+test('연결 안 됨으로 요청을 건너뛴 뒤 늦은 응답이 와도 다시 시도한다', { timeout: 60000 }, async () => {
+  const r = await build({ TEST_DOWN: REB, TEST_LATE: '8', BUILD_CAN_RETRY: '1' });
+  assert.equal(r.code, 75, r.out);
+});
+
+test('마지막 시도에서는 부동산원 자료 없이 끝까지 빌드한다', { timeout: 60000 }, async () => {
+  const r = await build({ TEST_DOWN: REB });
+  assert.equal(r.code, 0, r.out);
+  assert.ok(r.done && r.requests[MOLIT] > 500, r.out);
+});
+
+test('최근 달을 모두 받지 못하면 전체의 5% 이하여도 배포하지 않는다', { timeout: 60000 }, async () => {
+  const r = await build({ TEST_503: MOLIT, TEST_CACHED: '1', BUILD_MONTHS: '60', BUILD_HISTORY_MONTHS: '60' });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /새로 받으려던 달의 100%가 실패/);
+  assert.match(r.out, /실패 312\/6344건/);
 });
