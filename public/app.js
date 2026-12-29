@@ -1920,6 +1920,7 @@ function indexCard(group, regions, id) {
   const L = dealName(), box = document.getElementById('idxCard');
   state.idx.drawn = null;
   state.idx.chart = null;
+  idxCodes(regions).forEach((c) => { if (state.overview[c]?.error) delete state.overview[c]; }); // 지난번에 실패한 다른 탭 지역도 다시 받는다
   box.innerHTML = `<div class="row"><h2 style="margin:0">지역 비교 — 어디가 더 빨리 변했나 ${tip(`평당 ${L}가(3개월 이동평균, 단지 구성 보정)를 시작 달 = 100으로 맞췄어요. 110이면 시작 달보다 10% 오른 거예요. 가격 수준이 아니라 변한 정도를 견주는 차트라, 어느 지역이 더 비싼지는 아래 표에서 보세요. 신고 진행 중인 달은 빼요.`)}</h2><span class="spacer"></span>
       <div class="seg" id="idxMonths" role="group" aria-label="비교 기간">${IDX_MONTHS.map(([m, l]) => `<button type="button" data-m="${m}">${l}</button>`).join('')}</div></div>
     <div class="row idx-pick"><div class="chips" id="idxChips"></div>
@@ -1938,14 +1939,15 @@ function indexCard(group, regions, id) {
 function drawIndex(group, regions, id) {
   const body = document.getElementById('idxBody');
   if (isStale(id) || !body) return;
-  const codes = idxCodes(regions), J = isJ();
+  const codes = idxCodes(regions);
+  state.idx.redraw = () => drawIndex(group, regions, id); // 늦게 온 응답은 지금 열려 있는 화면에 그린다
   // 다른 탭(서울·경기)의 지역은 여기서 따로 받는다. 이 탭의 지역은 개요 화면이 받고 있다
   codes.filter((c) => !state.overview[c] && !regions.some((r) => r.code === c)).forEach((c) => {
     const asked = (state.idx.asked ||= new Set());
     if (asked.has(c)) return;
     asked.add(c);
     getOverview(c).then((d) => { state.overview[c] = { ind: d.indicators, series: d.series }; }, (e) => { state.overview[c] = { error: e.message }; })
-      .then(() => { asked.delete(c); drawIndex(group, regions, id); });
+      .then(() => { asked.delete(c); state.idx.redraw(); });
   });
   const all = regions.every((r) => state.overview[r.code]);
   const sig = JSON.stringify([codes, state.idx.months, !!state.idx.codes, all, codes.map((c) => (state.overview[c] ? (state.overview[c].error ? 2 : 1) : 0))]);
@@ -2772,13 +2774,18 @@ function rebCharts(code, region, lineDs, lineOpts) {
 function aptBudget(code, area, trades, macro) {
   const { s, canCalc, myMax } = budgetContext(macro);
   const typed = findStore.get().budget, price = typed ?? myMax(code, Number(area) > 85);
-  if (!price || !trades.length) return null;
+  if (!trades.length) return null;
+  // 값이 없을 때는 왜 없는지에 맞는 안내를 한다 (다 넣었는데 '넣으면 보여 줘요'라고 하지 않게)
+  if (!price) return { why: s.empty || (s.supported && s.funds == null) ? 'empty' : canCalc ? 'low' : 'scope' };
   const ps = trades.map((t) => t.price);
   return { price, typed: !!typed, name: typed ? '내 예산' : '내 가능가', noIncome: !typed && canCalc && s.income == null, near: price >= Math.min(...ps) * 0.7 && price <= Math.max(...ps) * 1.3 };
 }
-const budgetText = (b) => `<p class="muted tv-note">${!b
-  ? '<a href="#/me">내 조건</a>에 자금과 소득을 넣으면 살 수 있는 가격을 차트에 선으로 보여 줘요. <a href="#/find">단지 찾기</a>에 예산을 직접 넣어도 돼요.'
-  : `${b.typed ? `${b.name} ${fmtEok(b.price)}은 <a href="#/find">단지 찾기</a>에 직접 넣은 값이에요.` : `${b.name} ${fmtEok(b.price)}은 <a href="#/me">내 조건</a>으로 계산한 최대 매수 가능가예요.${b.noIncome ? ' 소득이 비어 있어 소득 기준(DSR)을 빼고 계산했어요.' : ''} 참고값이에요.`}${b.near ? '' : ' 이 단지 거래 가격과 차이가 커서 차트에는 선을 그리지 않았어요.'}`}</p>`;
+const BUDGET_WHY = {
+  empty: '<a href="#/me">내 조건</a>에 자금과 소득을 넣으면 살 수 있는 가격을 차트에 선으로 보여 줘요. <a href="#/find">단지 찾기</a>에 예산을 직접 넣어도 돼요.',
+  low: '<a href="#/me">내 조건</a>의 자금으로는 살 수 있는 가격이 나오지 않아 예산선을 그리지 않았어요.',
+  scope: '예산선은 집이 없는 사람이 직접 살 집을 살 때만 계산해요. <a href="#/me">내 조건</a>의 주택 수와 실거주를 확인하거나, <a href="#/find">단지 찾기</a>에 예산을 직접 넣어 주세요.',
+};
+const budgetText = (b) => (!b ? '' : `<p class="muted tv-note">${b.why ? BUDGET_WHY[b.why] : `${b.typed ? `${b.name} ${fmtEok(b.price)}은 <a href="#/find">단지 찾기</a>에 직접 넣은 값이에요.` : `${b.name} ${fmtEok(b.price)}은 <a href="#/me">내 조건</a>으로 계산한 최대 매수 가능가예요.${b.noIncome ? ' 소득이 비어 있어 소득 기준(DSR)을 빼고 계산했어요.' : ''} 참고값이에요.`}${b.near ? '' : ' 이 단지 거래 가격과 차이가 커서 차트에는 선을 그리지 않았어요.'}`}</p>`);
 const halfChip = (color) => `<button data-s="band" class="${state.ap.band ? 'on' : ''}" title="눌러서 켜고 끄기"><i class="band" style="background:${css(color)}"></i>최근 거래의 가운데 50%</button>`;
 const halfText = (h, L) => `지난달까지 ${h.months}개월 동안 ${L} ${h.n}건의 가운데 50%는 <b>${h.lo === h.hi ? fmtEok(h.lo) : `${fmtEok(h.lo)} ~ ${fmtEok(h.hi)}`}</b>예요${L === '매매' ? ' (직거래 제외)' : ''}.`;
 async function viewApt(code, key, id) {
@@ -2935,7 +2942,7 @@ async function viewApt(code, key, id) {
           </div>
         </div>
         <div class="tv-stage"><div class="tv-box" id="ap"></div><div class="tv-pop" id="apPop" hidden></div></div>
-        ${half ? `<p class="tv-note">${halfText(half, '매매')}${budget ? ` 이 가운데 ${budget.name} ${fmtEok(budget.price)} 이하로 체결된 거래는 <b>${half.prices.filter((p) => p <= budget.price).length}건</b>이에요.` : ''} <span class="muted">지난 거래이고 지금 나온 매물이 아니에요.</span></p>` : ''}
+        ${half ? `<p class="tv-note">${halfText(half, '매매')}${budget?.price ? ` 이 가운데 ${budget.name} ${fmtEok(budget.price)} 이하로 체결된 거래는 <b>${half.prices.filter((p) => p <= budget.price).length}건</b>이에요.` : ''} <span class="muted">지난 거래이고 지금 나온 매물이 아니에요.</span></p>` : ''}
         ${budgetText(budget)}
         <p class="muted tv-note">점이나 월봉을 누르면 상세 정보가 나와요 · <span class="up">빨간 테두리</span> = 신고가${cur.length ? ` · 이번 달 거래 ${cur.length}건은 신고 진행 중이라 차트·시세에 넣지 않았어요 (아래 최근 매매에 표시)` : ''}${pols.length ? policyNote(code) : ''}</p>
       </div>
