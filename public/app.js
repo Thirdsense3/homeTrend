@@ -31,6 +31,7 @@ const getSupply = () => (state.supplyPromise ||= api(STATIC ? 'data/supply.json'
 // 호재 자료·역·단지 좌표 (로드맵 25번). 없거나 실패하면 null → 카드를 그리지 않는다. 실패는 기억하지 않아 다음 화면에서 다시 받는다
 const optional = (key, path) => ((state.optional ||= {})[key] ||= api(path).catch(() => { delete state.optional[key]; return null; }));
 const getDevelopments = () => optional('developments', STATIC ? 'data/developments.json' : '/api/developments');
+const getRenewal = () => optional('renewal', STATIC ? 'data/renewal.json' : '/api/renewal');
 const getStations = () => optional('stations', STATIC ? 'data/stations.json' : '/api/stations');
 const getCoords = (code) => optional(`coords/${code}`, STATIC ? `data/coords/${code}.json` : `/api/coords/${code}`);
 const getForecasts = () => (state.forecastPromise ||= api(STATIC ? 'data/forecasts.json' : '/api/forecasts').then((d) => (state.forecasts = d)).catch(() => (state.forecasts = { status: 'unavailable', regions: {}, validation: {} })));
@@ -2159,7 +2160,7 @@ async function viewRegion(code, id) {
   });
   // 입주 예정 물량도 선택 사항이라 받아지면 카드만 채운다
   getSupply().then(() => { if (!isStale(id)) supplyCard(code, region); });
-  getDevelopments().then((dev) => { if (!isStale(id)) devCard(code, region, dev); });
+  Promise.all([getDevelopments(), getRenewal()]).then(([dev, rn]) => { if (!isStale(id)) devCard(code, region, dev, rn); });
 
   const thead = app.querySelector('thead'), tbody = app.querySelector('tbody'), q = document.getElementById('q');
   let watched = new Set();
@@ -2276,7 +2277,29 @@ const devDelay = (p) => (p.delays ? ` <span class="tag">예정일 ${p.delays}번
 const devOf = (dev, code) => dev.items.filter((p) => policyApplies(p, code)).sort((a, b) => DEV_STAGES.indexOf(a.stage) - DEV_STAGES.indexOf(b.stage) || (a.dueEnd || '9999').localeCompare(b.dueEnd || '9999') || a.id.localeCompare(b.id));
 const outLink = (url, label) => `<a href="${esc(url)}" target="_blank" rel="noopener">${label}</a>`;
 
-function devCard(code, region, dev) {
+// 서울 재개발·재건축 (data/renewal.json, 서울시 분기 자료). 단계 이름은 파일의 표기를 풀어 쓴다
+const RENEWAL_STAGES = { 착공: '착공', 관리처분: '관리처분인가', 사업시행: '사업시행인가', 건축심의: '건축심의', 조합설립: '조합설립인가', 추진위: '추진위원회', 구역지정: '구역지정' };
+const renewalAsOf = (rn) => `${devDate(rn.asOf)} 말`;
+const RENEWAL_NOTE = '서울시가 분기마다 내는 정비사업 추진현황을 그대로 옮겼어요. 날짜는 그 단계에 처음 이른 날이고, 그 뒤에 바뀐 단계는 다음 자료가 나올 때 반영돼요. 세대수는 임대를 포함한 계획이고 바뀔 수 있어요. 가격에 미칠 영향은 해석하지 않아요.';
+function renewalTable(rows, dist) {
+  const homes = (n) => (n ? n.toLocaleString() : '–');
+  return `<div class="table-wrap mcards"><table><thead><tr><th class="l">구역</th>${dist ? '<th>직선거리</th>' : ''}<th class="l">단계</th><th class="l">종류</th><th>기존 → 계획 세대수</th></tr></thead><tbody>
+    ${rows.map(({ item: p, own, m }) => `<tr><td class="l" data-label="구역"><b>${esc(p.name)}</b>${own ? ' <span class="tag new">이 단지 지번</span>' : ''}${p.dong ? ` <span class="muted">${esc(p.dong)}</span>` : ''}</td>${dist ? `<td class="num" data-label="직선거리">${own ? '–' : m === null ? '<span class="muted">위치 모름</span>' : window.Nearby.fmtDistance(m)}</td>` : ''}<td class="l" data-label="단계">${esc(RENEWAL_STAGES[p.stage])}${p.on ? ` <span class="muted num">${esc(p.on.slice(0, 7).replace('-', '.'))}</span>` : ''}</td><td class="l" data-label="종류">${esc(p.type)}${p.public ? ' <span class="tag">공공</span>' : ''}</td><td class="num" data-label="기존 → 계획 세대수">${homes(p.homes)} → ${homes(p.planned)}</td></tr>`).join('')}
+  </tbody></table></div>`;
+}
+function renewalRegion(code, region, rn) {
+  if (region.group !== '서울') return '<p class="muted tv-note">재개발·재건축은 서울 자료만 있어요</p>';
+  if (!rn) return '';
+  const list = rn.items.filter((p) => p.code === code);
+  if (!list.length) return '';
+  const by = Object.keys(RENEWAL_STAGES).map((s) => [s, list.filter((p) => p.stage === s).length]).filter(([, n]) => n);
+  return `<h3>재개발·재건축 <span class="muted">${list.length}곳</span> ${tip(RENEWAL_NOTE)}</h3>
+    <p>${by.map(([s, n]) => `${RENEWAL_STAGES[s]} <b class="num">${n}</b>`).join(' · ')}</p>
+    <details class="renewal"><summary>구역별로 보기</summary>${renewalTable(list.map((item) => ({ item })), false)}</details>
+    <p class="muted tv-note">${renewalAsOf(rn)} 기준 · ${outLink(rn.source, '서울시 정비사업 추진현황')}</p>`;
+}
+
+function devCard(code, region, dev, rn) {
   const box = document.getElementById('devCard');
   if (!box || !dev) return;
   const list = devOf(dev, code);
@@ -2290,17 +2313,29 @@ function devCard(code, region, dev) {
       ${p.unlocated.length ? `<p class="muted">위치 자료가 없어 단지와의 거리 계산에서 빠진 곳: ${p.unlocated.map(esc).join(', ')}</p>` : ''}
       ${outLink(p.source, '원문 보기')}
     </li>`).join('')}</ul>` : `<p class="muted">${esc(region.name.replace(/ \(.+\)/, ''))}에 정리해 둔 사업이 아직 없어요. 호재가 없다는 뜻은 아니에요.</p>`}
-    <p class="muted tv-note">${fullDate(dev.updated)} 확인 · 재개발·재건축은 아직 넣지 않았어요</p>
+    <p class="muted tv-note">${fullDate(dev.updated)} 확인</p>
+    ${renewalRegion(code, region, rn)}
   </div>`;
 }
 
-function nearbyCard(code, key, dev, st, co) {
+// 단지 지번이 대표 지번인 곳, 같은 동, 1km 안의 재개발·재건축. 단지 위치를 몰라도 지번과 동으로는 찾는다
+const RENEWAL_ROWS = 8;
+function renewalNear(code, apt, at, rn) {
+  if (!rn) return '';
+  const all = window.Nearby.nearRenewals({ code, dong: apt.dong, jibun: apt.jibun, at }, rn.items);
+  if (!all.length) return '';
+  return `<h3>재개발·재건축 <span class="muted">같은 동이나 ${window.Nearby.RENEWAL_M / 1000}km 안 ${all.length}곳</span> ${tip(`${RENEWAL_NOTE} 거리는 구역의 대표 지번까지예요.`)}</h3>
+    ${renewalTable(all.slice(0, RENEWAL_ROWS), all.some((x) => x.m !== null && !x.own))}
+    <p class="muted tv-note">${renewalAsOf(rn)} 기준 · ${outLink(rn.source, '서울시 정비사업 추진현황')}${all.length > RENEWAL_ROWS ? ` · ${RENEWAL_ROWS}곳만 보여요` : ''}. 여러 지번에 걸친 사업은 이 단지가 들어 있어도 표시가 없을 수 있어요.</p>`;
+}
+
+function nearbyCard(code, key, apt, dev, st, co, rn) {
   const box = document.getElementById('nearbyCard');
   if (!box || !dev || !st || !co) return;
   const at = Object.hasOwn(co.apts, key) ? co.apts[key] : null;
   const link = `<a href="#/r/${code}">${esc(regionShort(code))} 호재 전체 보기</a>`;
   if (!at) {
-    box.innerHTML = `<div class="card"><h2>가까운 역·호재</h2><p class="muted" style="margin:0">이 단지는 위치 자료가 없어 거리를 계산하지 못했어요. ${link}</p></div>`;
+    box.innerHTML = `<div class="card"><h2>가까운 역·호재</h2><p class="muted" style="margin:0">이 단지는 위치 자료가 없어 거리를 계산하지 못했어요. ${link}</p>${renewalNear(code, apt, null, rn)}</div>`;
     return;
   }
   const N = window.Nearby;
@@ -2314,6 +2349,7 @@ function nearbyCard(code, key, dev, st, co) {
     </tbody></table></div>` : '<p class="muted">위치를 아는 호재 중에는 반경 안에 있는 것이 없어요.</p>'}
     ${noPoint.length ? `<p class="muted tv-note">이 지역 사업 중 위치 자료가 없는 역·지구가 있어 거리 계산에서 일부나 전부 빠진 것: ${noPoint.map((p) => esc(p.name)).join(', ')}</p>` : ''}
     <p class="muted tv-note">새로 짓는 역은 위치 자료가 없어 빠질 수 있어요. ${link} · 위치 자료 ${outLink('https://www.openstreetmap.org/copyright', '© OpenStreetMap contributors')}, ${outLink('https://docs.overturemaps.org/attribution/', 'Overture Maps')}</p>
+    ${renewalNear(code, apt, at, rn)}
   </div>`;
 }
 
@@ -2421,7 +2457,7 @@ async function viewApt(code, key, id) {
     <div class="row" style="margin-bottom:16px"><span class="muted">전용면적</span><div class="seg" id="areas">${areas.map((a) => `<button data-a="${a.area}" class="${a.area === areaSel ? 'on' : ''}">${fmtArea(a.area, true)} <span class="muted">(${J ? `전세 ${jCount.get(a.area) || 0}건${jCur.get(a.area) ? ` · 이번 달 ${jCur.get(a.area)}건` : ''}` : a.partialOnly ? `이번 달 ${a.partialCount}건 · 신고 진행 중` : `매매 ${a.count}건${a.partialCount ? ` · 이번 달 ${a.partialCount}건` : ''}`})</span></button>`).join('')}</div>${isPy() ? ` ${tip(AREA_NOTE)}` : ''}</div>
     <p class="watch-note" id="watchNote"></p>
     <p class="muted">조회 기간에 매매 또는 전세 거래가 있는 전용면적이에요. 거래가 없던 면적은 고를 수 없고, 조회 기간을 늘리면 더 오래전에 거래된 면적도 보여요. 원본 면적을 소수 둘째 자리까지 구분합니다.${!J && d.areas.some((a) => a.partialCount) ? ' 매매 건수는 지난달까지이고, 이번 달(신고 진행 중) 거래는 따로 셉니다.' : ''}${J && jCur.size ? ' 전세 건수는 지난달까지이고, 이번 달(신고 진행 중) 전세는 따로 셉니다.' : ''}${A.apartmentNames(code, apt.dong, apt.name, apt.jibun).length > 1 ? ` 원본 명칭: ${esc(A.apartmentNames(code, apt.dong, apt.name, apt.jibun).filter((n) => n !== apt.name).join(', '))}` : ''}</p><div id="areaView"></div><div id="nearbyCard"></div>`;
-  Promise.all([getDevelopments(), getStations(), getCoords(code)]).then(([dev, st, co]) => { if (!isStale(id)) nearbyCard(code, key, dev, st, co); });
+  Promise.all([getDevelopments(), getStations(), getCoords(code), getRenewal()]).then(([dev, st, co, rn]) => { if (!isStale(id)) nearbyCard(code, key, apt, dev, st, co, rn); });
   bindMonths(monthView, (m) => watch.setMonths(code, key, m));
   app.querySelectorAll('.copy-name').forEach((a) => a.addEventListener('click', () => {
     navigator.clipboard?.writeText(apt.name).then(() => {

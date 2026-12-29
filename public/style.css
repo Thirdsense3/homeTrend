@@ -494,3 +494,5 @@ ul.changes a { color: var(--series-1); text-decoration: none; }
 .devs p.muted { font-size: 12px; }
 .devs .tag:first-child { margin-left: 0; }
 .near-st { margin: 0 0 12px; }
+#devCard h3, #nearbyCard h3 { margin: 20px 0 8px; font-size: 15px; }
+.renewal summary { cursor: pointer; margin-bottom: 8px; }

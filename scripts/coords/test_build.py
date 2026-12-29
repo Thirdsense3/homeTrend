@@ -3,6 +3,7 @@ import os, sys, unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from build import JIBUN, score
+from renewal import address
 
 
 class Jibun(unittest.TestCase):
@@ -13,6 +14,14 @@ class Jibun(unittest.TestCase):
     def test_not_jibun(self):
         for tail in ('번길', '길', '동', '호', '층'):
             for n in ('123', '123-4'): self.assertIsNone(JIBUN.search(f'역삼동 {n}{tail}'), n + tail)
+
+
+class Address(unittest.TestCase):
+    def test_address(self):
+        for text, gu, want in [
+            ('대치동316', '강남구', ('대치동', '316')), ('양천구신정동1200', '양천구', ('신정동', '1200')), ('한강로2가2-116', '용산구', ('한강로2가', '2-116')),
+            ('창신동412-1번지일원', '종로구', ('창신동', '412-1')), ('사당동 252-15', '동작구', ('사당동', '252-15')), ('구로동 1', '구로구', ('구로동', '1')), ('', '중구', (None, None)),
+        ]: self.assertEqual(address(text, gu), want, text)
 
 
 class Score(unittest.TestCase):

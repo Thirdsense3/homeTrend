@@ -18,6 +18,7 @@ const { kstNow } = require('../lib/kst');
 const policies = require('../lib/policies');
 const supply = require('../lib/supply');
 const developments = require('../lib/developments');
+const renewal = require('../lib/renewal');
 const finder = require('../lib/finder');
 const regions = require('../data/regions.json');
 const stations = require('../data/stations.json');
@@ -56,6 +57,8 @@ function write(rel, data) {
   const policyData = policies.validate(JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'policies.json'), 'utf8')), regions);
   // 호재 자료 (로드맵 25번)도 사람이 고치는 파일이다
   const developmentData = developments.publish(developments.validate(JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'developments.json'), 'utf8')), regions, stations.items), stations.items);
+  // 서울 재개발·재건축 (서울시 분기 파일로 만든 자료)
+  const renewalData = renewal.validate(JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'renewal.json'), 'utf8')), regions);
   // 입주 예정 물량 (로드맵 20번). 사람이 반기마다 받아 넣는 파일이라 정책 자료처럼 먼저 검사한다
   const supplyData = supply.build(JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'supply.json'), 'utf8')), fs.readFileSync(path.join(ROOT, 'data', 'supply.csv'), 'utf8'), regions);
 
@@ -189,12 +192,13 @@ function write(rel, data) {
   // 호재·역·단지 좌표 (로드맵 25번). 좌표는 scripts/coords/build.py로 미리 만들어 둔 파일이고, 단지 화면을 열 때 그 지역 것만 받는다
   write('data/developments.json', developmentData);
   write('data/stations.json', stations);
+  write('data/renewal.json', renewalData);
   let located = 0, listed = 0;
   for (const r of regions) {
     write(`data/coords/${r.code}.json`, { license: coords.license, attribution: coords.attribution, apts: coords.regions[r.code] || {} });
     for (const [dong, name] of search[r.code] || []) { listed++; if (coords.regions[r.code]?.[`${dong}|${name}`]) located++; }
   }
-  console.log(`단지 좌표: ${located.toLocaleString()}/${listed.toLocaleString()}곳 (${coords.release} 자료), 호재 ${developmentData.items.length}건`);
+  console.log(`단지 좌표: ${located.toLocaleString()}/${listed.toLocaleString()}곳 (${coords.release} 자료), 호재 ${developmentData.items.length}건, 서울 재개발·재건축 ${renewalData.items.length}곳 (${renewalData.asOf} 말)`);
   // 이번 달 이전 입주 예정은 뺀다 (이미 입주했거나 미뤄졌을 수 있음)
   write('data/supply.json', supply.publish(supplyData, `${partialYm.slice(0, 4)}-${partialYm.slice(4)}`));
   console.log(`입주 예정: ${supplyData.asOf} 기준, 추적 지역 ${supplyData.kept}행 (그 밖 ${supplyData.dropped}행 제외)`);

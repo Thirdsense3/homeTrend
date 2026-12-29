@@ -2,3 +2,4 @@ pyarrow
 requests
 scipy
 shapely
+openpyxl

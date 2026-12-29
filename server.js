@@ -11,6 +11,7 @@ const policies = require('./lib/policies');
 const supply = require('./lib/supply');
 const finder = require('./lib/finder');
 const developments = require('./lib/developments');
+const renewal = require('./lib/renewal');
 const regions = require('./data/regions.json');
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -102,6 +103,7 @@ const routes = [
     const st = readData('stations.json').items;
     return developments.publish(developments.validate(readData('developments.json'), regions, st), st);
   }],
+  [/^\/api\/renewal$/, async () => renewal.validate(readData('renewal.json'), regions)],
   [/^\/api\/stations$/, async () => readData('stations.json')],
   [/^\/api\/coords\/(\d{5})$/, async ([code]) => {
     if (!regionOf(code)) throw notFound();
