@@ -4304,8 +4304,9 @@ function profileCalc(Ln, Pf, getProfile) {
     const cards = Ln.policyLoans(s.profile, { price: input.price, over85: input.over85 }).map((x) => `<div class="pf-policy">
         <div><b>${esc(x.name)}</b> <span class="tag ${x.status === 'no' ? 'high' : x.status === 'yes' ? 'new' : ''}">${VERDICT[x.status]}</span></div>
         <p>${policyWhy(x)}</p>
+        ${incomeFails(x) ? `<p class="muted">${esc(x.note)}</p>` : ''}
         <details data-open="policy-${x.id}"><summary>조건 모두 보기</summary>
-          <ul>${x.checks.map((c) => `<li class="${c.ok === false ? 'no' : ''}"><span aria-hidden="true">${mark(c.ok)}</span> <span><b>${esc(c.label)}</b>${c.ok === false ? ' (안 맞음)' : c.ok == null ? ' (확인 필요)' : ' (맞음)'} ${esc(c.text)}</span></li>`).join('')}</ul></details>
+          <ul>${x.checks.map((c) => `<li class="${c.ok === false ? 'no' : ''}"><span aria-hidden="true">${mark(c.ok)}</span> <span><b>${esc(c.label)}</b>${c.ok === false ? ' (안 맞음)' : c.ok == null ? ' (확인 필요)' : ' (맞음)'} ${esc(c.text)}</span></li>`).join('')}</ul>${x.note && !incomeFails(x) ? `<p class="muted">${esc(x.note)}</p>` : ''}</details>
         <div class="muted">상품 최대 한도 ${esc(x.cap)} · <a href="${esc(x.url)}" target="_blank" rel="noopener">상품 안내</a></div>
       </div>`).join('');
     return `<h3 class="pf-sub">나라에서 지원하는 대출도 받을 수 있나요?</h3>
@@ -4313,6 +4314,8 @@ function profileCalc(Ln, Pf, getProfile) {
       <div class="pf-policies">${cards}</div>
       <p class="muted pf-fine">소득은 합산 선택과 관계없이 부부 소득을 더해서 봤고, 집값은 매매가로 봤어요. 세대주·나이·신용 요건, 다른 주택담보대출이나 기금대출 이용 여부는 판정하지 않아요. 실제 대출액은 상품 최대 한도와 LTV·DTI로 정해져 더 적을 수 있어요. 기준일 ${fmtDate(R.asOf)}</p>`;
   }
+  // 소득이 넘어 안 맞을 때는 평균 소득으로 될 수 있으니 소득 산정 안내를 접지 않고 보인다
+  const incomeFails = (x) => !!x.note && x.checks.some((c) => c.label === '소득' && c.ok === false);
   // 판정 이유 한 줄: 안 맞는 항목이 있으면 그것만, 없으면 확인할 항목
   function policyWhy(x) {
     const names = (ok) => x.checks.filter((c) => c.ok === ok).map((c) => c.label).join('·');

@@ -184,10 +184,10 @@ test('jeonseCost: 보증금에서 내 자금을 뺀 만큼만 전세대출 이�
   assert.deepEqual(L.jeonseCost(60000, 50000, 4), { deposit: 50000, own: 50000, loan: 0, interest: 0 });
 });
 
-// 정책대출 자격 (요건 원문: 주택도시기금·한국주택금융공사 상품 안내, 2026-12-28 확인)
+// 정책대출 자격 (요건 원문: 주택도시기금·한국주택금융공사 상품 안내, 2026-12-30 확인)
 const pol = (raw, opts = {}) => {
   const p = P.normalize({ homes: 0, kids: 0, married: true, newlywed: 'no', spouseIncome: 0, assets: 30000, ...raw });
-  return Object.fromEntries(L.policyLoans(p, { price: 45000, ...opts }).map((x) => [x.id, x]));
+  return Object.fromEntries(L.policyLoans(p, { price: 45000, date: '2027-01-01', ...opts }).map((x) => [x.id, x]));
 };
 const chk = (x, label) => x.checks.find((c) => c.label === label);
 
@@ -217,11 +217,31 @@ test('디딤돌: 집값·면적·순자산 경계와 상품 한도', () => {
   assert.equal(at(60000, { kids: 2 }).status, 'yes');
   assert.equal(at(60001, { kids: 2 }).status, 'no');
   assert.equal(at(45000, {}, { over85: true }).status, 'no');
-  assert.equal(at(45000, { assets: 51100 }).status, 'yes');
-  assert.equal(at(45000, { assets: 51101 }).status, 'no');
+  assert.equal(at(45000, { assets: 53900 }).status, 'yes');
+  assert.equal(at(45000, { assets: 53901 }).status, 'no');
   assert.equal(at(45000).cap, '2억');
   assert.equal(at(45000, { firstTime: true }).cap, '2.4억');
   assert.equal(at(45000, { newlywed: 'yes' }).cap, '3.2억');
+});
+
+test('순자산 상한: 2026년 접수분은 5.11억, 2027-01-01 접수분부터 5.39억 (디딤돌·신생아 특례 모두)', () => {
+  for (const id of ['didimdol', 'newborn']) {
+    const at = (assets, date) => chk(pol({ income: 5000, newborn: true, kids: 1, assets }, { date })[id], '순자산');
+    assert.equal(at(51100, '2026-12-31').ok, true);
+    assert.equal(at(51101, '2026-12-31').ok, false);
+    assert.match(at(51101, '2026-12-31').text, /5\.11억 이하 \(2027년 1월 1일 접수분부터 5\.39억\)/);
+    assert.equal(at(53900, '2027-01-01').ok, true);
+    assert.equal(at(53901, '2027-01-01').ok, false);
+    assert.equal(at(53900, '2027-01-01').text, '부부합산 5.39억 이하');
+  }
+});
+
+test('보금자리론: 소득 산정 방법이 바뀌는 날짜와 평균 기준을 안내한다', () => {
+  const r = pol({ income: 8400 });
+  assert.equal(r.bogeumjari.status, 'no'); // 판정은 넣은 연소득 그대로 한다
+  assert.match(r.bogeumjari.note, /2027년 1월 25일 신청완료분부터/);
+  assert.match(r.bogeumjari.note, /20% 넘게.*2년 평균.*30% 넘게.*3년 평균과 2년 평균 중 낮은/);
+  assert.equal(r.didimdol.note, undefined);
 });
 
 test('디딤돌: 배우자·자녀가 없으면 3억을 넘는 집은 단독세대주 여부를 확인하게 한다', () => {
