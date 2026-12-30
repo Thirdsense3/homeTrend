@@ -4082,7 +4082,14 @@ async function viewProfile([preCode, prePrice, preArea, preJeonse, preN, preDate
     <section class="pf-sec"><h3>소득</h3><div class="pf-grid">
       ${pfMoney('income', '본인 연소득 (세전)', p.income, '대출 심사에서 보는 소득이에요. 근로소득은 원천징수영수증의 총급여를 넣어요.')}
       ${pfMoney('spouseIncome', '배우자 연소득 (세전)', p.spouseIncome)}
-    </div>${pfCheck('joint', '대출 심사에 배우자 소득 합산', p.joint, '배우자의 소득과 대출을 함께 봐요. 합산하려면 배우자의 대출도 기존 대출에 넣어 주세요. 배우자가 갚는 대출이 많으면 빌릴 수 있는 돈이 오히려 줄 수도 있어요.')}</section>
+    </div><details class="pf-more" ${[p.incomePrev, p.incomePrev2, p.spousePrev, p.spousePrev2].some((v) => v != null) ? 'open' : ''}><summary>소득이 한 해 사이 ${Ln.RULES.incomeReview.avg2}% 넘게 늘었나요? 지난 소득도 넣어 주세요</summary>
+      <p class="muted pf-lead">${fmtDate(Ln.RULES.incomeReview.from)}부터 은행은 크게 늘어난 소득을 그대로 인정하지 않고 2~3년 평균으로 봐요(금융감독원 예고안). 위에 2026년 소득을 넣었다면 한 해 전은 2025년, 두 해 전은 2024년이에요.</p>
+      <div class="pf-grid">
+      ${pfMoney('incomePrev', '본인, 한 해 전 연소득', p.incomePrev)}
+      ${pfMoney('incomePrev2', '본인, 두 해 전 연소득', p.incomePrev2)}
+      ${pfMoney('spousePrev', '배우자, 한 해 전 연소득', p.spousePrev, '배우자 소득을 합산할 때만 써요.')}
+      ${pfMoney('spousePrev2', '배우자, 두 해 전 연소득', p.spousePrev2)}
+    </div></details>${pfCheck('joint', '대출 심사에 배우자 소득 합산', p.joint, '배우자의 소득과 대출을 함께 봐요. 합산하려면 배우자의 대출도 기존 대출에 넣어 주세요. 배우자가 갚는 대출이 많으면 빌릴 수 있는 돈이 오히려 줄 수도 있어요.')}</section>
     <section class="pf-sec"><div class="row"><h3>지금 갚고 있는 대출</h3><span class="spacer"></span>${rows.length < Pf.LOANS_MAX ? '<button type="button" class="btn" id="pfAddLoan">대출 추가</button>' : ''}</div>
       ${rows.length ? rows.map(loanRow).join('') : '<p class="muted" style="margin:0">없으면 비워 두세요.</p>'}</section>
     <section class="pf-sec"><h3>주택·가구</h3><div class="pf-grid">
@@ -4102,10 +4109,12 @@ async function viewProfile([preCode, prePrice, preArea, preJeonse, preN, preDate
     </div></section>`;
   const summaryHtml = () => {
     const s = Pf.summary(p);
+    const inc = Ln.dsrIncome(p);
+    const averaged = !!inc?.active && inc.changed;
     const kpi = (label, value, hint = '') => `<div class="kpi"><div class="label">${label}</div><div class="value">${value}</div>${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
     return `<div class="kpis">
       ${kpi('쓸 수 있는 돈', s.funds == null ? '–' : fmtEok(s.funds), '현금 + 돌려받을 보증금')}
-      ${kpi('대출 심사에 쓰는 연소득', s.income == null ? '–' : fmtEok(s.income), p.joint ? '배우자 합산' : '본인')}
+      ${kpi('대출 심사에 쓰는 연소득', inc == null ? '–' : fmtEok(Math.round(inc.now)), `${p.joint ? '배우자 합산' : '본인'}${averaged ? ` · 크게 늘어 ${inc.years}년 평균으로 인정` : ''}`)}
       ${kpi('지금 갚고 있는 대출', s.debt ? fmtEok(s.debt) : s.debtYear ? '잔액 미입력' : '없음', s.debtYear ? `1년에 ${fmtEok(s.debtYear)} 갚아요${s.debtRatio == null ? '' : ` · 소득의 ${fmtPct(s.debtRatio, 0)}`}` : '')}
     </div>
     ${s.notes.length ? `<ul class="pf-notes">${s.notes.map((n) => `<li class="${n.level}">${esc(n.text)}</li>`).join('')}</ul>` : ''}
@@ -4324,6 +4333,21 @@ function profileCalc(Ln, Pf, getProfile) {
     return '여기서 보는 조건은 모두 맞아요.';
   }
 
+  // 크게 늘어난 소득을 평균으로 보는 새 DSR 소득 산정 (2027-01-25부터) 안내
+  function incomeNotes(r) {
+    const inc = r.dsrIncome, I = Ln.RULES.incomeReview;
+    if (!inc) return [];
+    const draft = I.confirmed ? '' : ' 금융감독원이 예고한 안이라 확정되면서 달라질 수 있어요.';
+    const from = fmtDate(I.from);
+    return [
+      inc.changed && !inc.active && `${from}부터 신청하면 소득을 ${fmtWon(Math.round(inc.next))}만 인정받아 ${r.nextLoan < r.loan ? `빌릴 수 있는 돈이 ${fmtWon(r.loan)}에서 ${fmtWon(r.nextLoan)}으로 줄 수 있어요` : '소득 기준 한도가 줄지만, 이 집은 다른 기준이 더 낮아 빌릴 수 있는 돈은 그대로예요'}. 그 전날까지 대출 신청이 접수됐거나 매매계약을 맺고 계약금을 냈다면 지금 기준을 써요.${draft}`,
+      inc.changed && inc.active && `크게 늘어난 소득은 평균으로 계산했어요. ${from} 전에 대출 신청이 접수됐거나 매매계약을 맺고 계약금을 냈다면 예전 기준을 써서 더 빌릴 수도 있어요.${draft}`,
+      r.binding === 'dsr' && getProfile().income != null && getProfile().incomePrev == null && `소득이 한 해 사이 ${I.avg2}% 넘게 늘었다면 ‘내 상황’의 소득에 지난 소득도 넣어 주세요. ${from}부터 은행이 인정하는 소득이 줄어 덜 빌릴 수 있어요.${draft}`,
+      inc.need && `소득이 ${I.avg3}% 넘게 늘어 두 해 전 소득도 필요해요. 지금은 2년 평균으로 봤고, 두 해 전 소득에 따라 더 줄 수 있어요.`,
+      inc.gap && '소득이 없던 해는 평균에 넣지 않았어요. 휴직·복직이나 새로 취업한 경우는 은행마다 확인이 필요해요.',
+    ].filter(Boolean);
+  }
+
   function result() {
     const s = Pf.summary(getProfile());
     if (s.empty) return '<p class="muted">위 ‘내 상황’에 가진 돈·소득·주택 수를 넣으면 계산해요.</p>';
@@ -4345,6 +4369,7 @@ function profileCalc(Ln, Pf, getProfile) {
       r.loan > 0 && `<b>대출을 받으면 ${R.moveInMonths}개월 안에 이사하고 전입신고해야 해요.</b> 수도권·규제지역 주택담보대출의 원칙이고 생애최초 여부와 관계없어요.${r.landPermit ? ' 위의 허가 조건과는 별도예요.' : ''}`,
     ].filter(Boolean);
     const notes = [
+      ...incomeNotes(r),
       r.incomeMissing && '소득이 없어 소득 기준(DSR)을 빼고 계산했어요. 실제로는 더 적게 빌릴 수 있어요.',
       input.repay === 'principal' && '소득 기준(DSR)은 원리금균등으로 계산했어요. 원금균등을 고르면 은행이 계산한 한도가 조금 다를 수 있어요.',
       s.debtYear > 0 && '기존 대출은 입력한 월 상환액으로 셌어요. 은행은 신용대출 등을 정해진 만기로 다시 계산해 더 크게 볼 수 있어요.',
@@ -4371,7 +4396,7 @@ function profileCalc(Ln, Pf, getProfile) {
       <div class="pf-tables"><table><thead><tr><th class="l">기준</th><th>빌릴 수 있는 금액</th></tr></thead><tbody>
           ${lim('ltv', '집값 기준 (LTV)', r.limits.ltv, `집값의 ${pct(r.ltvRate)}까지 빌릴 수 있어요. ${getProfile().firstTime ? '생애최초 구입' : r.regulated ? '규제지역 무주택자' : '규제지역이 아닌 수도권의 무주택자'} 비율이에요.`)}
           ${lim('cap', '정부 규제 한도', r.limits.cap, '수도권·규제지역은 집값에 따라 상한이 있어요. 15억 이하 6억, 25억 이하 4억, 그보다 비싸면 2억이에요.')}
-          ${lim('dsr', '소득 기준 (DSR)', r.limits.dsr, r.incomeMissing ? '소득을 넣어 주세요.' : `1년에 갚는 돈이 소득의 ${pct(R.dsr)}를 넘으면 안 돼요. ${s.debtYear ? '지금 갚는 대출을 빼면 ' : ''}새 대출로 1년에 ${fmtWon(r.dsrRoom)}까지 갚을 수 있어요.${r.stressAdd ? ` 금리가 오를 때를 대비해 실제 금리 ${rate()}%에 ${r.stressAdd.toFixed(1)}%p를 더해(스트레스 금리) ${r.term}년으로 계산해요.` : ` 금리 ${rate()}%, ${r.term}년으로 계산해요.`}`)}
+          ${lim('dsr', '소득 기준 (DSR)', r.limits.dsr, r.incomeMissing ? '소득을 넣어 주세요.' : `1년에 갚는 돈이 소득의 ${pct(R.dsr)}를 넘으면 안 돼요. ${r.dsrIncome.active && r.dsrIncome.changed ? `소득이 크게 늘어 넣은 ${fmtWon(r.dsrIncome.typed)} 대신 평균으로 ${fmtWon(Math.round(r.dsrIncome.now))}만 인정한다고 봤어요. ` : ''}${s.debtYear ? '지금 갚는 대출을 빼면 ' : ''}새 대출로 1년에 ${fmtWon(r.dsrRoom)}까지 갚을 수 있어요.${r.stressAdd ? ` 금리가 오를 때를 대비해 실제 금리 ${rate()}%에 ${r.stressAdd.toFixed(1)}%p를 더해(스트레스 금리) ${r.term}년으로 계산해요.` : ` 금리 ${rate()}%, ${r.term}년으로 계산해요.`}`)}
         </tbody></table></div>
       <h3 class="pf-sub">내 돈 ${fmtWon(r.need)}은 어디에 쓰나요?</h3>
       <div class="pf-tables"><table><thead><tr><th class="l">항목</th><th>금액</th></tr></thead><tbody>

@@ -308,3 +308,38 @@ test('정책대출: 빈 값은 결과가 갈릴 때만 그 항목을 묻는다',
   assert.equal(a.ok, null);
   assert.equal(pol({ income: 5000, joint: false, spouseIncome: 5000 }).didimdol.status, 'no'); // 합산 선택과 관계없이 부부 합산
 });
+
+test('recognizedIncome: 20%·30% 초과로 늘면 평균, 줄었거나 딱 20%면 최근 1년', () => {
+  const inc = (...ys) => L.recognizedIncome(...ys);
+  assert.equal(inc(6000, 5000, 4000).income, 6000); // 딱 20%
+  assert.equal(inc(6001, 5000, 4000).income, 5500.5);
+  assert.equal(inc(6500, 5000, 1000).income, 5750); // 딱 30%는 2년 평균
+  assert.deepEqual(inc(6600, 5000, 4000), { income: 5200, years: 3, need: false, gap: false });
+  assert.equal(inc(6600, 5000, 9000).income, 5800); // 3년 평균이 더 크면 2년 평균
+  assert.equal(inc(4000, 6000, 6000).income, 4000); // 감소
+  assert.equal(inc(9000, null, 1000).income, 9000); // 전년을 모르면 넣은 소득 그대로
+  assert.deepEqual(inc(9000, 6000, null), { income: 7500, years: 2, need: true, gap: false });
+  assert.deepEqual(inc(9000, 6000, 0), { income: 7500, years: 2, need: false, gap: true });
+  assert.deepEqual(inc(9000, 0, 0), { income: 9000, years: 1, need: false, gap: true });
+  assert.equal(inc(0, 0, 0).income, 0);
+});
+
+test('evaluate: 2027-01-25 신청부터 DSR에 평균 소득을 쓰고, 그 전에는 바뀐 뒤 한도를 함께 준다', () => {
+  const s = me({ income: 6600, incomePrev: 5000, incomePrev2: 4000 });
+  const o = { price: 80000, code: '11680', rate: 4 };
+  const before = L.evaluate(s, { ...o, date: '2027-01-24' }), after = L.evaluate(s, { ...o, date: '2027-01-25' });
+  near(before.dsrRoom, 6600 * 0.4);
+  near(after.dsrRoom, 5200 * 0.4);
+  assert.equal(before.nextLoan, after.loan);
+  assert.ok(after.loan < before.loan);
+  assert.equal(L.evaluate(me({ income: 6600 }), { ...o, date: '2027-01-25' }).loan, before.loan); // 지난 소득이 없으면 그대로
+  assert.equal(L.evaluate(me({ income: 6600 }), { ...o, date: '2027-01-25' }).nextLoan, null);
+});
+
+test('dsrIncome: 부부 소득은 각자 산정해 더하고, 합산하지 않으면 배우자는 빼며 소득이 없으면 null', () => {
+  const p = (x) => P.normalize({ income: 5000, incomePrev: 5000, spouseIncome: 6000, spousePrev: 4000, spousePrev2: 2000, ...x });
+  assert.equal(L.dsrIncome(p({ joint: true }), '2027-02-01').now, 5000 + 4000);
+  assert.equal(L.dsrIncome(p({ joint: true }), '2027-01-01').now, 11000);
+  assert.equal(L.dsrIncome(p({}), '2027-02-01').now, 5000);
+  assert.equal(L.dsrIncome(p({ income: null }), '2027-02-01'), null);
+});
