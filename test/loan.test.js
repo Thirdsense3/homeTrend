@@ -236,11 +236,23 @@ test('순자산 상한: 2026년 접수분은 5.11억, 2027-01-01 접수분부터
   }
 });
 
+test('순자산 상한: 날짜를 주지 않으면 한국 시간 자정에 새 기준으로 바뀐다', (t) => {
+  const at = (iso) => {
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(iso) });
+    const text = chk(pol({ income: 5000 }, { date: undefined }).didimdol, '순자산').text;
+    t.mock.timers.reset();
+    return text;
+  };
+  assert.match(at('2026-12-31T14:59:59.999Z'), /^부부합산 5\.11억 이하/);
+  assert.match(at('2026-12-31T15:00:00.000Z'), /^부부합산 5\.39억 이하/);
+});
+
 test('보금자리론: 소득 산정 방법이 바뀌는 날짜와 평균 기준을 안내한다', () => {
   const r = pol({ income: 8400 });
   assert.equal(r.bogeumjari.status, 'no'); // 판정은 넣은 연소득 그대로 한다
   assert.match(r.bogeumjari.note, /2027년 1월 25일 신청완료분부터/);
-  assert.match(r.bogeumjari.note, /20% 넘게.*2년 평균.*30% 넘게.*3년 평균과 2년 평균 중 낮은/);
+  assert.match(r.bogeumjari.note, /20% 이하로 늘었거나 줄었으면 최근 1년 소득, 20% 초과 30% 이하는 최근 2년 평균, 30% 초과는 최근 3년 평균과 2년 평균 중 낮은/);
+  assert.match(r.bogeumjari.note, /소득원별로 따로 계산한 뒤 더해요/); // 합산 소득의 증가율로 보지 않는다
   assert.equal(r.didimdol.note, undefined);
 });
 

@@ -4312,7 +4312,7 @@ function profileCalc(Ln, Pf, getProfile) {
     return `<h3 class="pf-sub">나라에서 지원하는 대출도 받을 수 있나요?</h3>
       <p class="muted pf-lead">일반 은행 대출보다 조건이 까다로운 정책대출이에요. 위 계산에는 넣지 않았고, 조건에 맞는지만 봤어요.</p>
       <div class="pf-policies">${cards}</div>
-      <p class="muted pf-fine">소득은 합산 선택과 관계없이 부부 소득을 더해서 봤고, 집값은 매매가로 봤어요. 세대주·나이·신용 요건, 다른 주택담보대출이나 기금대출 이용 여부는 판정하지 않아요. 실제 대출액은 상품 최대 한도와 LTV·DTI로 정해져 더 적을 수 있어요. 기준일 ${fmtDate(R.asOf)}</p>`;
+      <p class="muted pf-fine">소득은 합산 선택과 관계없이 부부 소득을 더해서 봤고, 집값은 매매가로 봤어요. 세대주·나이·신용 요건, 다른 주택담보대출이나 기금대출 이용 여부는 판정하지 않아요. 실제 대출액은 상품 최대 한도와 LTV·DTI로 정해져 더 적을 수 있어요. 순자산 기준은 오늘 새로 접수한다고 보고 골랐어요. 상품 안내를 확인한 날 ${fmtDate(R.asOf)}</p>`;
   }
   // 소득이 넘어 안 맞을 때는 평균 소득으로 될 수 있으니 소득 산정 안내를 접지 않고 보인다
   const incomeFails = (x) => !!x.note && x.checks.some((c) => c.label === '소득' && c.ok === false);
