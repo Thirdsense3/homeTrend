@@ -342,4 +342,8 @@ test('dsrIncome: 부부 소득은 각자 산정해 더하고, 합산하지 않�
   assert.equal(L.dsrIncome(p({ joint: true }), '2027-01-01').now, 11000);
   assert.equal(L.dsrIncome(p({}), '2027-02-01').now, 5000);
   assert.equal(L.dsrIncome(p({ income: null }), '2027-02-01'), null);
+  assert.deepEqual(L.dsrIncome(p({ joint: true }), '2027-02-01').people.map((x) => [x.who, x.years]), [['본인', 1], ['배우자', 3]]);
+  const miss = L.dsrIncome(p({ joint: true, spousePrev: null }), '2027-02-01');
+  assert.deepEqual(miss.people.map((x) => x.noPrev), [false, true]); // 배우자의 전년 소득이 빠진 것도 알린다
+  assert.equal(L.dsrIncome(p({ spousePrev: null }), '2027-02-01').noPrev, false); // 합산하지 않으면 묻지 않는다
 });
