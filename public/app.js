@@ -1185,7 +1185,8 @@ async function route() {
         const t = new Date(state.meta.builtAt);
         b.textContent += ` · ${t.getMonth() + 1}/${t.getDate()} 갱신`;
       }
-      b.className = 'badge' + (live ? '' : ' demo');
+      b.className = 'badge' + (live ? '' : ' demo'); // 실제 데이터면 상단에는 숨기고 설정 안에만 적는다 (데모는 늘 보인다)
+      document.getElementById('modeNote').textContent = b.textContent;
       initRegionJump();
       watch.adopt(state.meta.buildNo);
       document.dispatchEvent(new Event('ht:meta')); // 먼저 눌러 둔 검색창이 이어서 목록을 받도록
@@ -1202,16 +1203,16 @@ async function route() {
       parts = ['watch'];
     }
     const view = parts[0];
-    const tab = view === 'r' || view === 'a' ? regionOf(parts[1])?.group
-      : view === 'watch' ? 'watch'
+    const group = view === 'g' && parts[1] ? parts[1] : '서울'; // 개요에서 보는 지역 묶음. 상단 탭은 '시세' 하나다
+    const tab = view === 'watch' ? 'watch'
       : view === 'privacy' ? null
       : view === 'me' ? 'me'
       : view === 'find' ? 'find'
       : view === 'score' ? 'score'
       : view === 'compare' ? 'compare'
       : view === 'policy' ? 'policy'
-      : view === 'g' && parts[1] ? parts[1] : '서울';
-    document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
+      : 'home';
+    document.querySelectorAll('#tabs a').forEach((a) => { const on = a.dataset.tab === tab; a.classList.toggle('on', on); on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'); });
     // 화면 종류만 기록 (기간·테마·매매/전세 보기를 바꿔 다시 그려도 같은 화면으로 센다. 집계는 기기 수 기준)
     const j = isJ() && view !== 'privacy' ? { j: 1 } : undefined;
     // 정책 타임라인은 측정 행동 종류(infra/functions/metrics)에 아직 없어 보내지 않는다.
@@ -1227,7 +1228,7 @@ async function route() {
     else if (view === 'find') await viewFind(id);
     else if (view === 'score') await viewScore(id);
     else if (view === 'compare') await viewCompare(parts.slice(1), id);
-    else await viewOverview(tab, id, !view);
+    else await viewOverview(group, id, !view);
   } catch (e) {
     if (!isStale(id)) app.innerHTML = `<div class="card err">불러오지 못했습니다: ${esc(e.message)}</div>`;
   }
@@ -1252,7 +1253,7 @@ function applyTheme() {
   document.documentElement.dataset.theme = t === 'auto' ? (darkMq.matches ? 'dark' : 'light') : t;
   const [, icon, label] = THEMES.find((x) => x[0] === t) || THEMES[0];
   const b = document.getElementById('theme');
-  b.textContent = icon;
+  b.textContent = `${icon} ${label}`;
   b.title = `테마: ${label} (누르면 바뀜)`;
   b.setAttribute('aria-label', b.title);
 }
@@ -1264,6 +1265,15 @@ document.getElementById('theme').addEventListener('click', () => {
 });
 darkMq.addEventListener('change', () => { if (getTheme() === 'auto') { applyTheme(); route(); } });
 applyTheme();
+
+// ---------- 보기 설정 (상단): 면적 단위·테마·지역 바로가기. 바깥을 누르거나 Esc, 화면 이동으로 닫는다 ----------
+const optsBox = document.getElementById('opts');
+document.addEventListener('click', (e) => { if (!optsBox.contains(e.target)) optsBox.open = false; });
+optsBox.addEventListener('keydown', (e) => { if (e.key === 'Escape' && optsBox.open) { optsBox.open = false; optsBox.querySelector('summary').focus(); } });
+window.addEventListener('hashchange', () => { optsBox.open = false; });
+app.addEventListener('click', (e) => { const b = e.target.closest('[data-feed-more]'); if (b) { b.parentNode.classList.add('all'); b.parentNode.querySelector('.extra').focus(); b.remove(); } });
+// 긴 표는 앞부분만 보이고 단추로 나머지를 편다 (.clip은 style.css)
+app.addEventListener('click', (e) => { const b = e.target.closest('[data-unclip]'); if (b) { b.closest('.clip').classList.remove('clip'); b.remove(); } });
 
 // ---------- 전체 검색 (상단): 지역 이름 + 모든 지역의 단지 ----------
 // 목록은 처음 검색창을 누를 때 한 번 받는다 (정적 사이트: 빌드 때 만든 data/search.json)
@@ -1415,8 +1425,11 @@ function forecastCard(code, brokerOnly) {
     ? '<p class="muted">단기 예측은 전체 거래 기준에서만 표시됩니다.</p>'
     : `<div class="kpis">${horizons.map((h) => {
       const f = forecastFor(code, h);
-      return f?.status === 'available' ? `<div class="kpi"><div class="label">${h}개월 뒤 · ${fmtYm(f.targetYm)}</div><div class="value num">${delta(f.change)}</div><div class="hint">오차 참고 범위 ${fmtPct(f.lower)} ~ ${fmtPct(f.upper)}</div><div class="hint">지역 평균 오차 ${(f.regionalMae * 100).toFixed(1)}%p (${f.regionalSamples}개 기준월)</div><div class="hint">전체 검증 평균 오차 ${(f.validation.mae * 100).toFixed(1)}%p (${f.validation.sampleCount}개 지역·시점)</div><div class="hint">통과 판정과 같은 표본의 지역 오차라 낙관적일 수 있습니다.</div><div class="hint">범위 산정 ${fmtYm(f.intervalStart)}~${fmtYm(f.intervalEnd)} · ${f.intervalSamples}개 지역·시점</div></div>` : `<div class="kpi"><div class="label">${h}개월 뒤</div><div class="value muted">예측 보류</div><div class="hint">${esc(forecastReason(code, h))}</div></div>`;
-    }).join('')}</div>`}<details><summary>검증 기준과 한계</summary><p>과거 결과가 확인된 표본만 학습에 사용하고, 모델 선택 기간과 최종 검증 기간을 분리합니다. 최종 6개 기준월·200개 지역·시점 이상에서 가격 유지 기준보다 평균 오차가 5% 이상 작고, 오차 범위의 실제 포함률이 70% 이상일 때 표시합니다. 각 지역도 가격 유지 기준보다 오차가 작아야 합니다. 지역별 통과 판정과 지역 평균 오차는 같은 6개 기준월에서 계산하므로, 통과 지역의 오차가 낙관적으로 보일 수 있습니다.</p><p>과거 신고일·정정·취소 이력이 없어 당시 공개된 정보만의 검증은 아닙니다. 인접 월과 지역은 독립 표본이 아니며, 공급·금리·교통·정비사업과 향후 정책 변화는 반영하지 않았습니다. 단지별 매매가나 급등 확률을 뜻하지 않습니다.</p></details></section>`;
+      return f?.status === 'available' ? `<div class="kpi"><div class="label">${h}개월 뒤 · ${fmtYm(f.targetYm)}</div><div class="value num">${delta(f.change)}</div><div class="hint">오차 참고 범위 ${fmtPct(f.lower)} ~ ${fmtPct(f.upper)}</div><div class="hint">지역 평균 오차 ${(f.regionalMae * 100).toFixed(1)}%p (낙관적일 수 있음)</div></div>` : `<div class="kpi"><div class="label">${h}개월 뒤</div><div class="value muted">예측 보류</div><div class="hint">${esc(forecastReason(code, h))}</div></div>`;
+    }).join('')}</div>`}<details><summary>검증 기준과 한계</summary>${brokerOnly ? '' : horizons.map((h) => {
+      const f = forecastFor(code, h);
+      return f?.status === 'available' ? `<p>${h}개월 예측: 지역 평균 오차 ${(f.regionalMae * 100).toFixed(1)}%p (${f.regionalSamples}개 기준월), 전체 검증 평균 오차 ${(f.validation.mae * 100).toFixed(1)}%p (${f.validation.sampleCount}개 지역·시점). 범위는 ${fmtYm(f.intervalStart)}~${fmtYm(f.intervalEnd)}의 ${f.intervalSamples}개 지역·시점으로 정했습니다.</p>` : '';
+    }).join('')}<p>과거 결과가 확인된 표본만 학습에 사용하고, 모델 선택 기간과 최종 검증 기간을 분리합니다. 최종 6개 기준월·200개 지역·시점 이상에서 가격 유지 기준보다 평균 오차가 5% 이상 작고, 오차 범위의 실제 포함률이 70% 이상일 때 표시합니다. 각 지역도 가격 유지 기준보다 오차가 작아야 합니다. 지역별 통과 판정과 지역 평균 오차는 같은 6개 기준월에서 계산하므로, 통과 지역의 오차가 낙관적으로 보일 수 있습니다.</p><p>과거 신고일·정정·취소 이력이 없어 당시 공개된 정보만의 검증은 아닙니다. 인접 월과 지역은 독립 표본이 아니며, 공급·금리·교통·정비사업과 향후 정책 변화는 반영하지 않았습니다. 단지별 매매가나 급등 확률을 뜻하지 않습니다.</p></details></section>`;
 }
 const regionLikes = {
   list() { try { const v = JSON.parse(localStorage.getItem('homeTrend.regionLikes')); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch (_) { return []; } },
@@ -1505,7 +1518,7 @@ const plain = (html) => html.replace(/<[^>]+>/g, '');
 function sortSelect(cols, sortKey, [key]) {
   return `<label class="m-sort muted">정렬 <select data-table="${sortKey}">${cols.filter((c) => c[2]).map(([k, label]) => `<option value="${k}" ${k === key ? 'selected' : ''}>${plain(label)}</option>`).join('')}</select></label>`;
 }
-const cells = (cols, r, isLeft) => cols.map(([, label, , f], i) => `<td class="${isLeft(i) ? 'l' : ''}" data-label="${esc(plain(label))}">${f(r)}</td>`).join('');
+const cells = (cols, r, isLeft) => cols.map(([k, label, , f], i) => `<td class="${isLeft(i) ? 'l' : ''}" data-k="${k}" data-label="${esc(plain(label))}" data-short="${esc(plain(label).replace(/ \(.+\)/, ''))}">${f(r)}</td>`).join('');
 function bindSort(root, sortKey, rerender) {
   root.querySelectorAll(`select[data-table="${sortKey}"]`).forEach((s) => s.addEventListener('change', () => {
     state.sort[sortKey] = [s.value, ['name', 'apt', 'dong', 'fromPeak'].includes(s.value) ? 1 : -1];
@@ -1524,7 +1537,7 @@ function bindSort(root, sortKey, rerender) {
 
 // ---------- 첫 화면: 오늘 새로 확인한 거래 (data/changes.json) ----------
 // 새로 확인된 거래 = 이번 데이터 갱신에서 처음 확인된 거래. 계약일·신고일과 다르다
-const FEED_ROWS = 8;
+const FEED_ROWS = 5, FEED_REGIONS = 6;
 const FEED_HELP = '이 날 데이터 갱신에서 처음 확인된 매매 거래예요. 신고일과는 다를 수 있고, 계약일이 지난 거래가 늦게 신고되면 여기에 들어와요. 삭제는 지난 갱신에 있던 거래가 사라진 것으로, 해제·정정을 구분하지 않아요. 해제·정정은 최근 12개월 매매만 다시 확인해요. 이번 달 계약도 신고되는 대로 보여 주지만, 신고가 진행 중이라 지역 지표·차트에는 다음 달부터 반영해요. 급등은 이미 신고된 거래와 공개 지수 기준이며 앞으로의 가격을 뜻하지 않아요.';
 const flagTags = (x) => `${isPartialDate(x.date) ? ` ${partialTag}` : ''}${x.flags?.includes('surge') ? ` <span class="tag high">${surgeName(x.basis)}</span>` : x.flags?.includes('highPrice') ? ' <span class="tag">높은 가격</span>' : ''}${x.flags?.includes('high') ? ' <span class="tag high">신고가</span>' : ''}${x.direct ? ' <span class="tag">직거래</span>' : ''}`;
 const aptLink = (x) => `<a href="#/a/${x.code}/${encodeURIComponent(x.key)}">${esc(x.name)}</a>`;
@@ -1588,18 +1601,24 @@ async function renderFeed(group, id, mine) { // mine: 위에 내 후보가 있�
   // 눈에 띄는 거래(급등·신고가·높은 가격) 먼저, 그다음 최근 계약 순
   const rank = (x) => (x.flags?.includes('surge') ? 3 : 0) + (x.flags?.includes('high') ? 2 : 0) + (x.flags?.includes('highPrice') ? 1 : 0);
   const sorted = news.slice().sort((a, b) => rank(b) - rank(a) || b.date.localeCompare(a.date) || b.price - a.price);
-  const row = (x) => `<li><span class="muted">${esc(regionShort(x.code))}</span> ${aptLink(x)} · ${tradeLine(x)}${flagTags(x)}</li>`;
+  const row = (x) => `<li class="deal"><span class="deal-name">${aptLink(x)}${flagTags(x)}</span><b class="num">${fmtEok(x.price)}</b><span class="deal-sub muted">${esc(regionShort(x.code))} · ${fmtArea(x.area, true)} ${x.floor}층 · ${fmtDate(x.date)} 계약</span></li>`;
+  // 국면 변화와 급등 근거는 건수만 먼저 보이고 펼쳐서 읽는다. 지역 급등은 드물어 바로 보인다
+  const wide = events.filter((x) => x.type === 'regionSurge'), phases = events.filter((x) => x.type === 'phase'), surges = events.filter((x) => x.type === 'surge');
+  const lines = (xs) => `<ul class="changes">${xs.map((x) => `<li>${eventLine(x)}</li>`).join('')}</ul>`;
+  const surgeNote = `<p class="muted" style="font-size:12px;margin:4px 0 0">급등: ${SURGE_NOTE}</p>`;
   el.innerHTML = `<div class="card feed">${head}
     <p>${esc(group)}에서 새로 확인된 매매 <b class="num">${total.toLocaleString()}건</b>${highs ? ` · <span class="up">신고가 ${highs}건</span>` : ''}${dels.length ? ` · 삭제 ${dels.length}건` : ''}</p>
-    ${top.length ? `<p class="feed-regions">${top.slice(0, 10).map((r) => `<a href="#/r/${r.code}">${esc(regionShort(r.code))} <span class="num">${r.added}</span></a>`).join('')}${top.length > 10 ? `<span class="muted">외 ${top.length - 10}곳</span>` : ''}</p>` : ''}
+    ${top.length ? `<p class="feed-regions">${top.map((r, i) => `<a${i < FEED_REGIONS ? '' : ' class="extra"'} href="#/r/${r.code}">${esc(regionShort(r.code))} <span class="num">${r.added}</span></a>`).join('')}${top.length > FEED_REGIONS ? `<button type="button" data-feed-more>외 ${top.length - FEED_REGIONS}곳</button>` : ''}</p>` : ''}
     ${watchLine}
     ${polList}
-    ${events.length ? `<ul class="changes">${events.map((x) => `<li>${eventLine(x)}</li>`).join('')}</ul>${events.some((x) => x.type !== 'phase') ? `<p class="muted" style="font-size:12px;margin:4px 0 0">급등: ${SURGE_NOTE}</p>` : ''}` : ''}
-    ${sorted.length ? `<ul class="changes">${sorted.slice(0, FEED_ROWS).map(row).join('')}</ul>` : ''}
+    ${wide.length ? lines(wide) + surgeNote : ''}
+    ${sorted.length ? `<ul class="changes deals">${sorted.slice(0, FEED_ROWS).map(row).join('')}</ul>` : ''}
     ${sorted.length > FEED_ROWS || dels.length ? `<details><summary>${sorted.length > FEED_ROWS ? `거래 더 보기` : ''}${sorted.length > FEED_ROWS && dels.length ? ' · ' : ''}${dels.length ? `삭제된 거래 ${dels.length}건` : ''}</summary>
-      ${sorted.length > FEED_ROWS ? `<ul class="changes">${sorted.slice(FEED_ROWS).map(row).join('')}${total > sorted.length ? `<li class="muted">지역마다 최근 계약 일부만 보여요. 나머지 ${(total - sorted.length).toLocaleString()}건은 지역 화면에서 보세요</li>` : ''}</ul>` : ''}
+      ${sorted.length > FEED_ROWS ? `<ul class="changes deals">${sorted.slice(FEED_ROWS).map(row).join('')}${total > sorted.length ? `<li class="muted">지역마다 최근 계약 일부만 보여요. 나머지 ${(total - sorted.length).toLocaleString()}건은 지역 화면에서 보세요</li>` : ''}</ul>` : ''}
       ${dels.length ? `<ul class="changes muted">${dels.slice(0, 100).map((x) => `<li>${esc(regionShort(x.code))} ${aptLink(x)} · <s>${tradeLine(x)}</s></li>`).join('')}</ul>` : ''}
     </details>` : ''}
+    ${phases.length ? `<details><summary>국면이 바뀐 지역 ${phases.length}곳</summary>${lines(phases)}</details>` : ''}
+    ${surges.length ? `<details><summary>급등으로 본 근거 ${surges.length}건</summary>${lines(surges)}${surgeNote}</details>` : ''}
     ${foot}
   </div>`;
 }
@@ -1629,9 +1648,9 @@ function bindGuideSearch(root) {
 function renderGuide() {
   const el = document.getElementById('guide');
   if (!el || watch.list().length || guide.off()) return;
-  el.innerHTML = `<section class="card guide">
-    <div class="row"><h2 style="margin:0">처음이라면 관심단지부터 저장해 보세요</h2><span class="spacer"></span><button type="button" class="pop-x" data-guide-close aria-label="안내 닫기">×</button></div>
-    ${guideSteps()}
+  el.innerHTML = `<section class="card guide guide-line">
+    <p><b>처음이라면</b> 볼 단지를 ★로 저장해 보세요. 관심단지에서 시세와 새 거래를 모아 봐요.</p>
+    <button type="button" class="btn" data-guide-search>단지 검색</button><button type="button" class="pop-x" data-guide-close aria-label="안내 닫기">×</button>
   </section>`;
   bindGuideSearch(el);
   el.querySelector('[data-guide-close]').addEventListener('click', () => {
@@ -1762,38 +1781,36 @@ async function viewOverview(group, id, home) {
   // 지난번에 실패한 지역은 다시 시도
   regions.forEach((r) => { if (state.overview[r.code]?.error) delete state.overview[r.code]; });
   const h = mine ? 'h2' : 'h1';
-  const lead = '<p class="lead" id="ovLead"></p><p class="muted" id="rebLead"></p>';
   app.innerHTML = `${home ? '<div id="mine"></div>' : ''}
-    <${h} class="ov-title">${esc(group)} 지역별 ${J ? '전세' : '시세'} 트렌드 ${tip(J
+    <div class="row ov-head"><${h} class="ov-title">${esc(group)} ${J ? '전세' : '시세'} 트렌드 ${tip(J
       ? '전세 실거래 평당 보증금의 3개월 이동평균 기준 (단지 구성 보정, 신고 진행 중인 지난달·같은 날 몰린 일괄 계약 제외). 월세·반전세는 넣지 않아요. 거래량은 최근 3개월 월평균 전세 계약 수를 과거 36개월 월 계약 수의 중위값과 비교해요. 전세가율은 평당 전세가 ÷ 평당 매매가예요.'
-      : '실거래 평당가의 3개월 이동평균 기준 (단지 구성 보정, 신고 진행 중인 지난달·통매각 같은 일괄 거래 제외). 거래량은 최근 3개월 월평균 거래 수를 과거 36개월 월 거래 수의 중위값과 비교해요. 신고가 비율은 최근 3개월 거래 중 같은 단지·평형의 이전 최고가를 넘은 거래 비중으로, 시장이 달아오르면 가장 먼저 올라가요.')}</${h}>
-    ${mine ? lead : ''}
+      : '실거래 평당가의 3개월 이동평균 기준 (단지 구성 보정, 신고 진행 중인 지난달·통매각 같은 일괄 거래 제외). 거래량은 최근 3개월 월평균 거래 수를 과거 36개월 월 거래 수의 중위값과 비교해요. 신고가 비율은 최근 3개월 거래 중 같은 단지·평형의 이전 최고가를 넘은 거래 비중으로, 시장이 달아오르면 가장 먼저 올라가요.')}</${h}><span class="spacer"></span>
+      <nav class="seg" aria-label="지역 묶음">${['서울', '경기'].map((g) => `<a href="#/g/${g}" ${g === group ? 'class="on" aria-current="true"' : ''}>${g}</a>`).join('')}</nav></div>
+    <p class="lead" id="ovLead"></p><p class="muted ov-reb" id="rebLead"></p>
     <div id="guide"></div>
     ${J ? `<p class="muted">${SALE_ONLY_NOTE}</p>` : '<div id="feed"></div>'}
-    <div class="card region-filter"><label>구·시 찾기 <input id="regionQuery" type="search" placeholder="예: 성북구"></label>
-      <label><input type="checkbox" id="likedRegions"> 좋아요한 지역만</label>
-      <details><summary>비교할 지역 선택</summary><div class="region-options">${regions.slice().sort((a, b) => a.name.localeCompare(b.name, 'ko')).map((r) => `<label><input type="checkbox" name="regionCode" value="${r.code}">${esc(r.name)}</label>`).join('')}</div></details>
-      <button id="resetRegions">필터 초기화</button></div>
-    <p class="muted">♥ 좋아요는 이 브라우저에 저장됩니다. 단지는 ★ 관심단지로 저장할 수 있어요.</p>
-    ${mine ? '' : lead}
-    ${J ? '' : `<p class="muted" id="forecastNote" hidden></p>
-    <details hidden class="card candidate-note"><summary>최근 상승·거래 신호 (실험) — 계산 기준</summary><p>3개월 가격 흐름 25점 · 12개월 가격 흐름 25점 · 36개월 중위 대비 거래량 30점 · 전세가율 20점, 100점 만점으로 현재 관측 지표를 비교합니다. 점수가 높을수록 최근 가격 상승과 거래 증가가 뚜렷하다는 뜻입니다. 표의 점수를 누르면 항목별 점수가 보입니다. 5년 후 급등 확률이나 예상 수익률은 아니며, 장기 예측 성능은 아직 검증되지 않았습니다.</p><p>완성월 36개월 이상, 거래가 있는 달 30개월 이상, 최근 월평균 거래 10건 이상일 때 표시합니다. 수집 누락이 있는 지역은 점수를 표시하지 않습니다. 공급·교통·정비사업은 아직 반영하지 않았습니다.</p></details>
-    <div class="card">
+    <div class="card" id="ovCard"><div class="row"><h2 style="margin:0">지역별 지표</h2><span class="muted" id="ovBasis" style="font-size:12px"></span><span class="spacer"></span><div class="seg" id="ovView" role="group" aria-label="표에 보일 항목"><button type="button" data-full="">기본 보기</button><button type="button" data-full="1">분석 보기</button></div></div>
+      <div class="region-filter"><input id="regionQuery" type="search" placeholder="구·시 찾기" aria-label="구·시 찾기">
+        <label><input type="checkbox" id="likedRegions"> ♥ 좋아요만 ${tip('♥ 좋아요는 이 브라우저에 저장돼요. 단지는 ★ 관심단지로 저장할 수 있어요.')}</label>
+        <details><summary>지역 골라 보기</summary><div class="region-options">${regions.slice().sort((a, b) => a.name.localeCompare(b.name, 'ko')).map((r) => `<label><input type="checkbox" name="regionCode" value="${r.code}">${esc(r.name)}</label>`).join('')}</div></details>
+        <button id="resetRegions" hidden>필터 초기화</button><span class="spacer"></span><span id="ovSort"></span></div>
+      ${J ? '' : `<p class="muted" id="forecastNote" hidden></p>
+    <details hidden class="candidate-note"><summary>최근 상승·거래 신호 (실험) — 계산 기준</summary><p>3개월 가격 흐름 25점 · 12개월 가격 흐름 25점 · 36개월 중위 대비 거래량 30점 · 전세가율 20점, 100점 만점으로 현재 관측 지표를 비교합니다. 점수가 높을수록 최근 가격 상승과 거래 증가가 뚜렷하다는 뜻입니다. 표의 점수를 누르면 항목별 점수가 보입니다. 5년 후 급등 확률이나 예상 수익률은 아니며, 장기 예측 성능은 아직 검증되지 않았습니다.</p><p>완성월 36개월 이상, 거래가 있는 달 30개월 이상, 최근 월평균 거래 10건 이상일 때 표시합니다. 수집 누락이 있는 지역은 점수를 표시하지 않습니다. 공급·교통·정비사업은 아직 반영하지 않았습니다.</p></details>`}
+      <div class="table-wrap mcards" id="ovTable"><table><thead></thead><tbody></tbody></table></div></div>
+    <div class="card" id="idxCard"></div>
+    ${J ? '' : `<div class="card">
       <div class="row" style="margin-bottom:8px"><h2 style="margin:0">국면 지도 — 가격 변화 × 거래량 ${tip('가로는 거래량(최근 3개월 월평균 ÷ 36개월 월 거래량 중위값), 세로는 3개월 가격 변화예요. 회색 띠(거래량 ±15%, 가격 ±1.5%) 안은 그 축이 평년 수준이라 방향을 붙이지 않아요. 벌집순환 국면 이름(①~⑥)은 거래량이 띠 밖에 있을 때만 붙여요. 점에 마우스를 올리면 6개월 전 → 3개월 전 → 지금 이동 경로가 보이고, 누르면 지역 화면으로 가요. 빈 원이 시작점, 화살표가 지금이에요. ‘모든 지역 최근 이동 방향’을 켜면 지역마다 3개월 전 → 지금 움직임을 화살표로 보여줘요. 가격 변화가 커졌으면 빨강, 작아졌으면 파랑이에요.')}</h2><span class="spacer"></span><label class="muted" style="font-size:12px"><input type="checkbox" id="trail" ${state.trail ? 'checked' : ''}> 모든 지역 최근 이동 방향</label></div>
       <div class="chart-box tall"><canvas id="phaseMap"></canvas></div>
       <p class="muted trail-legend" id="trailLegend" ${state.trail ? '' : 'hidden'}>선은 3개월 전 → 지금. 빈 원이 3개월 전(시작), 화살표가 가리키는 점이 지금이에요. <span class="up">빨강</span>은 가격 변화가 커진 지역, <span class="down">파랑</span>은 작아진 지역이에요.</p>
     </div>`}
-    <div id="macro"></div>
-    <div class="card" id="idxCard"></div>
-    <div class="card"><div class="row"><h2 style="margin:0">지역별 지표</h2><span class="muted" id="ovBasis" style="font-size:12px"></span><span class="spacer"></span><div class="seg" id="ovView" role="group" aria-label="표에 보일 항목"><button type="button" data-full="">기본 보기</button><button type="button" data-full="1">분석 보기</button></div><span id="ovSort"></span></div>
-      <p class="muted" id="ovMore" style="font-size:12px;margin:6px 0 0"></p><div class="table-wrap mcards"><table><thead></thead><tbody></tbody></table></div></div>`;
+    <div id="macro"></div>`;
   if (home) renderMine(id);
   if (!mine) renderGuide(); // 비교 후보만 담은 사람에게도 첫 방문 안내는 띄우지 않는다
   renderMacro(id);
   if (!J) renderFeed(group, id, mine);
 
   const rows = regions.map((r) => ({ ...r, ...(state.overview[r.code] || {}) }));
-  const thead = app.querySelector('thead'), tbody = app.querySelector('tbody');
+  const thead = app.querySelector('#ovTable thead'), tbody = app.querySelector('#ovTable tbody');
   const visibleRows = () => {
     const query = norm(document.getElementById('regionQuery').value);
     const selected = [...app.querySelectorAll('input[name="regionCode"]:checked')].map((x) => x.value);
@@ -1805,7 +1822,9 @@ async function viewOverview(group, id, home) {
     // 숨긴 열로 정렬된 채 두지 않는다. 보기는 매매·전세가 함께 쓰고 정렬은 따로라, 바꿀 때가 아니라 그릴 때 본다
     if (!cols.some(([k]) => k === state.sort[sortKey][0])) state.sort[sortKey] = ['chg3m', -1];
     app.querySelectorAll('#ovView button').forEach((b) => { const on = !!b.dataset.full === ovFull.on; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-    document.getElementById('ovMore').textContent = ovFull.on ? '' : `분석 보기에서 ${allCols.filter((c) => !cols.includes(c)).map(([, label]) => label.replace(/ \(.+\)/, '')).join(', ')}도 볼 수 있어요.`;
+    document.getElementById('ovTable').classList.toggle('compact', !ovFull.on); // 모바일 기본 보기는 지역마다 두 줄로 줄인다
+    app.querySelector('#ovView [data-full="1"]').title = `${allCols.filter(([k]) => !OV_BASIC.includes(k)).map(([, label]) => label.replace(/ \(.+\)/, '')).join(', ')}도 보여요`;
+    document.getElementById('resetRegions').hidden = !document.getElementById('regionQuery').value && !app.querySelector('#likedRegions:checked, input[name="regionCode"]:checked');
     if (!J) {
       const note = document.getElementById('forecastNote');
       note.textContent = forecastNote();
@@ -2239,7 +2258,7 @@ function phaseMap(canvas) {
 // ---------- 지역 상세 ----------
 const BULK_HINT = '10건 이상 — 임대주택 통매각 같은 일괄 거래로 보고 시세·거래량에서 뺐어요';
 const APT_COLS = [
-  ['apt', '단지', (r) => r.apt, (r) => `${esc(r.apt)}${r.bulk ? ` <span class="tag" title="같은 날 직거래 ${BULK_HINT}">일괄 ${r.bulk}건 제외</span>` : ''}`],
+  ['apt', '단지', (r) => r.apt, (r) => `${esc(r.apt)}${r.bulk ? ` <span class="tag" title="같은 날 직거래 ${BULK_HINT}">일괄 ${r.bulk}건 제외</span>` : ''}<small class="m-only muted">${esc(r.dong)}${r.built ? ` · ${r.built}년` : ''}</small>`],
   ['dong', '동', (r) => r.dong, (r) => esc(r.dong)],
   ['built', '준공', (r) => r.built, (r) => r.built || '–'],
   ['count12m', '최근 1년 거래', (r) => r.count12m, (r) => `${r.count12m}건${r.partialCount ? ` <span class="muted" title="${PARTIAL_HELP}">(이번 달 ${r.partialCount}건 포함)</span>` : ''}`],
@@ -2252,7 +2271,7 @@ const APT_COLS = [
 ];
 // 전세 보기의 단지 목록: 같은 칸을 보증금으로 (A.apartmentList(전세, 'deposit'))
 const APT_J_COLS = [
-  ['apt', '단지', (r) => r.apt, (r) => esc(r.apt)],
+  ['apt', '단지', (r) => r.apt, (r) => `${esc(r.apt)}<small class="m-only muted">${esc(r.dong)}${r.built ? ` · ${r.built}년` : ''}</small>`],
   ...APT_COLS.filter(([k]) => k === 'dong' || k === 'built'),
   ['count12m', '최근 1년 전세', (r) => r.count12m, (r) => `${r.count12m}건`],
   APT_COLS.find(([k]) => k === 'mainArea'),
@@ -2348,6 +2367,9 @@ function showLoading(html) {
   if (state.keepView) state.keepView = false;
   else app.innerHTML = html;
 }
+const APT_ROWS = 20, APT_ROWS_MORE = 50; // 지역 화면의 단지 목록: 처음 보이는 수와 더 볼 때 늘어나는 수
+const CLIP_ROWS = 10; // style.css의 .clip과 같은 수
+const moreRows = (n) => (n > CLIP_ROWS ? `<button type="button" class="btn more" data-unclip>${n - CLIP_ROWS}건 더 보기</button>` : '');
 const REGION_MONTHS = [[36, '3년'], [60, '5년'], [120, '10년']];
 const APT_MONTHS = [[36, '3년'], [60, '5년'], [120, '10년'], [192, '16년']];
 
@@ -2365,8 +2387,7 @@ function regionJeonseTop(region, ind) {
     <div class="kpis">
       <div class="kpi"><div class="label">평당 전세가</div><div class="value num">${fmtMan(j.current)}</div><div class="hint">${fmtYm(j.currentYm)} 기준 · ${isPy() ? '34평형(84㎡)' : '84㎡'} 환산 ${j.current ? fmtEok(Math.round(j.current * 84 / PYEONG / 100) * 100) : '–'}</div></div>
       <div class="kpi"><div class="label">3개월 변화</div><div class="value num">${delta(j.chg3m)}</div><div class="hint">12개월 ${delta(j.chg12m)}</div></div>
-      <div class="kpi"><div class="label">기간 내 고점 대비</div><div class="value num">${delta(j.fromPeak)}</div><div class="hint">고점 ${fmtYm(j.peakYm)} · ${fmtMan(j.peak)}</div></div>
-      <div class="kpi"><div class="label">고점 이후 저점 대비</div><div class="value num">${delta(j.fromLow)}</div><div class="hint">${j.lowYm ? `저점 ${fmtYm(j.lowYm)} · ${fmtMan(j.low)}` : '현재가 고점'}</div></div>
+      <div class="kpi"><div class="label">기간 내 고점 대비</div><div class="value num">${delta(j.fromPeak)}</div><div class="hint">고점 ${fmtYm(j.peakYm)} · ${fmtMan(j.peak)}${j.lowYm ? `<br>이후 저점 ${fmtYm(j.lowYm)} · ${fmtMan(j.low)} 대비 ${delta(j.fromLow)}` : ''}</div></div>
       <div class="kpi"><div class="label">월 전세 거래 (최근 3개월)</div><div class="value num">${j.volRecent ?? '–'}건</div><div class="hint">${volBase(j)} 대비 ${delta(j.volVsAvg, 0)} · 직전 3개월 ${delta(j.volChg, 0)}</div></div>
       <div class="kpi"><div class="label">전세가율 (최근 6개월)</div><div class="value num">${fmtPct(ind.jeonseRatio, 0)}</div><div class="hint">평당 전세가 ÷ 평당 매매가 · 매매 ${fmtMan(ind.current)}</div></div>
       ${ind.lease?.ratio != null ? `<div class="kpi"><div class="label">신규 계약만 본 전세가율 ${tip(`${LEASE_HELP} 신규 계약만의 평당 전세가를 같은 기간 평당 매매가로 나눴어요.`)}</div><div class="value num">${fmtPct(ind.lease.ratio, 0)}</div><div class="hint">최근 6개월 신규 ${ind.lease.fresh.toLocaleString()} · 갱신 ${ind.lease.renew.toLocaleString()} · 구분 없음 ${ind.lease.unknown.toLocaleString()}건</div></div>` : ''}
@@ -2432,14 +2453,12 @@ async function viewRegion(code, id) {
     <div class="kpis">
       <div class="kpi"><div class="label">평당 매매가</div><div class="value num">${fmtMan(ind.current)}</div><div class="hint">${fmtYm(ind.currentYm)} 기준 · ${isPy() ? '34평형(84㎡)' : '84㎡'} 환산 ${ind.current ? fmtEok(Math.round(ind.current * 84 / PYEONG / 100) * 100) : '–'}</div></div>
       <div class="kpi"><div class="label">3개월 변화</div><div class="value num">${delta(ind.chg3m)}</div><div class="hint">12개월 ${delta(ind.chg12m)}</div></div>
-      <div class="kpi"><div class="label">기간 내 고점 대비</div><div class="value num">${delta(ind.fromPeak)}</div><div class="hint">고점 ${fmtYm(ind.peakYm)} · ${fmtMan(ind.peak)}</div></div>
-      <div class="kpi"><div class="label">고점 이후 저점 대비</div><div class="value num">${delta(ind.fromLow)}</div><div class="hint">${ind.lowYm ? `저점 ${fmtYm(ind.lowYm)} · ${fmtMan(ind.low)}` : '현재가 고점'}</div></div>
+      <div class="kpi"><div class="label">기간 내 고점 대비</div><div class="value num">${delta(ind.fromPeak)}</div><div class="hint">고점 ${fmtYm(ind.peakYm)} · ${fmtMan(ind.peak)}${ind.lowYm ? `<br>이후 저점 ${fmtYm(ind.lowYm)} · ${fmtMan(ind.low)} 대비 ${delta(ind.fromLow)}` : ''}</div></div>
       <div class="kpi"><div class="label">월 거래량 (최근 3개월)</div><div class="value num">${ind.volRecent ?? '–'}건</div><div class="hint">${volBase(ind)} 대비 ${delta(ind.volVsAvg, 0)} · 직전 3개월 ${delta(ind.volChg, 0)}${brokerOnly ? '' : ` · 직거래 ${fmtPct(ind.directShare, 0)}`}</div></div>
       <div class="kpi"><div class="label">전세가율 (최근 6개월)</div><div class="value num">${fmtPct(ind.jeonseRatio, 0)}</div><div class="hint">평당 전세가 ÷ 평당 매매가</div></div>
       <div class="kpi"><div class="label">신고가 비율 (최근 3개월)</div><div class="value num">${fmtPct(ind.newHighShare, 0)}</div><div class="hint">직전 거래보다 ${ind.upShare != null ? `오름 ${fmtPct(ind.upShare, 0)} · 내림 ${fmtPct(ind.downShare, 0)}` : '–'}</div></div>
     </div>
-    ${forecastCard(code, brokerOnly)}
-    ${ind.phase ? `<p class="phase-note card"><b>${esc(phaseTitle(ind.phase))}</b> — ${esc(ind.phase.note)} (${fmtYm(ind.currentYm)}까지 3개월 가격 ${delta(ind.chg3m)} · 거래량 ${volBase(ind)} 대비 ${delta(ind.volVsAvg, 0)}) ${tip(PHASE_RULE)}</p>` : ''}`}
+    ${ind.phase ? `<p class="phase-note"><b>${esc(phaseTitle(ind.phase))}</b> — ${esc(ind.phase.note)} (${fmtYm(ind.currentYm)}까지 3개월 가격 ${delta(ind.chg3m)} · 거래량 ${volBase(ind)} 대비 ${delta(ind.volVsAvg, 0)}) ${tip(PHASE_RULE)}</p>` : ''}`}
     <div class="card">
       <div class="tv-head">
         <div class="tv-label">평당 ${L}가 <span class="muted">3개월 이동평균 · 구성 보정 · 만원/3.3㎡</span> ${tip(J
@@ -2461,6 +2480,12 @@ async function viewRegion(code, id) {
       <div class="tv-box" id="pv"></div>
       <p class="muted tv-note">아래 칸은 월별 ${L} 거래량 (점선 = ${volBase(J ? ind.jeonse : ind)} ${(J ? ind.jeonse : ind).volLong ?? '–'}건/월)${!J && s.some((r) => r.bulk) ? ' · 노란 막대 = 일괄 거래(지표에서 제외)' : ''} · 휠·핀치로 확대${pols.length ? policyNote(code) : ''}${STATIC && s.length < months ? ` · 과거 자료를 며칠에 나눠 받는 중이라 지금은 ${fmtYm(s[0].ym)}부터 있어요` : ''}</p>
     </div>
+    <div class="card">
+      <div class="row" style="margin-bottom:8px"><h2 style="margin:0">단지별 시세</h2><span class="spacer"></span><span id="aptSort"></span><input type="search" id="q" placeholder="단지명·동 검색"></div>
+      <p class="muted" id="aptPartialNote" style="font-size:12px;margin:0 0 8px" hidden>최근 1년 거래·최근 거래일은 이번 달(신고 진행 중) 거래를 포함해요. 평당가·최근 시세·최고가는 신고가 끝난 지난달까지의 거래로 계산해요.</p>
+      <div class="table-wrap mcards compact" id="aptTable"><table><thead></thead><tbody></tbody></table></div>
+      <button type="button" class="btn more" id="aptMore" hidden></button>
+    </div>
     <div class="${J ? '' : 'grid2'}">
       ${J ? '' : `<div class="card">
         <h2>거래 온도 ${tip('같은 단지·평형의 이전 거래와 비교한 비율 (3개월 이동평균). 신고가·상승 비율이 오르면 과열, 하락 비율이 상승 비율을 넘으면 꺾이는 신호예요.')}</h2>
@@ -2475,11 +2500,7 @@ async function viewRegion(code, id) {
     </div>
     <div id="rebCards"></div>
     ${J ? '' : '<div id="supplyCard"></div><div id="devCard"></div>'}
-    <div class="card">
-      <div class="row" style="margin-bottom:8px"><h2 style="margin:0">단지별 시세</h2><span class="spacer"></span><span id="aptSort"></span><input type="search" id="q" placeholder="단지명·동 검색"></div>
-      <p class="muted" id="aptPartialNote" style="font-size:12px;margin:0 0 8px" hidden>최근 1년 거래·최근 거래일은 이번 달(신고 진행 중) 거래를 포함해요. 평당가·최근 시세·최고가는 신고가 끝난 지난달까지의 거래로 계산해요.</p>
-      <div class="table-wrap mcards"><table><thead></thead><tbody></tbody></table></div>
-    </div>`;
+    ${J ? '' : forecastCard(code, brokerOnly)}`;
   bindMonths(`region.${code}`);
   bindKind();
 
@@ -2518,7 +2539,8 @@ async function viewRegion(code, id) {
   getSupply().then(() => { if (!isStale(id)) supplyCard(code, region); });
   Promise.all([getDevelopments(), getRenewal()]).then(([dev, rn]) => { if (!isStale(id)) devCard(code, region, dev, rn); });
 
-  const thead = app.querySelector('thead'), tbody = app.querySelector('tbody'), q = document.getElementById('q');
+  const thead = app.querySelector('#aptTable thead'), tbody = app.querySelector('#aptTable tbody'), q = document.getElementById('q'), more = document.getElementById('aptMore');
+  let shown = APT_ROWS;
   let watched = new Set();
   const cols = [...(J ? APT_J_COLS : APT_COLS), ['star', '', null, (r) => `<button class="star ${watched.has(r.key) ? 'on' : ''}" data-key="${esc(r.key)}" title="관심단지에 좋아요 (이 브라우저에 저장)">★</button>`]];
   const render = () => {
@@ -2527,12 +2549,16 @@ async function viewRegion(code, id) {
     const rows = d.apartments.filter((r) => !term || A.apartmentNames(code, r.dong, r.apt, r.jibun).some((n) => norm(n).includes(norm(term))) || norm(r.dong).includes(norm(term)));
     thead.innerHTML = tableHead(cols, 'apts', state.sort.apts);
     document.getElementById('aptSort').innerHTML = sortSelect(cols, 'apts', state.sort.apts);
-    tbody.innerHTML = sortRows(rows, cols, state.sort.apts).slice(0, 300)
+    document.getElementById('aptTable').classList.toggle('by-peak', state.sort.apts[0] === 'peakPrice'); // 모바일 목록은 최고가로 정렬했을 때만 그 금액을 보인다
+    more.hidden = rows.length <= shown;
+    more.textContent = `단지 더 보기 (${Math.min(shown, rows.length)} / ${rows.length.toLocaleString()})`;
+    tbody.innerHTML = (rows.length ? sortRows(rows, cols, state.sort.apts).slice(0, shown) : [])
       .map((r) => `<tr class="link" data-href="#/a/${code}/${encodeURIComponent(r.key)}">${cells(cols, r, (i) => i < 2)}</tr>`).join('');
     document.getElementById('aptPartialNote').hidden = !d.apartments.some((r) => r.partialCount);
     bindSort(app, 'apts', render);
   };
-  q.addEventListener('input', render);
+  q.addEventListener('input', () => { shown = APT_ROWS; render(); });
+  more.addEventListener('click', () => { shown += APT_ROWS_MORE; render(); });
   tbody.addEventListener('click', (e) => {
     const star = e.target.closest('.star');
     if (star) {
@@ -2790,6 +2816,7 @@ const BUDGET_WHY = {
 const budgetText = (b) => (!b ? '' : `<p class="muted tv-note${b.why ? '' : ' budget-text'}"${b.why || state.ap.budget ? '' : ' hidden'}>${b.why ? BUDGET_WHY[b.why] : `${b.typed ? `${b.name} ${fmtEok(b.price)}은 <a href="#/find">단지 찾기</a>에 직접 넣은 값이에요.` : `${b.name} ${fmtEok(b.price)}은 <a href="#/me">내 조건</a>으로 계산한 최대 매수 가능가예요 (단지 찾기처럼 1천만 원 단위로 내림).${b.noIncome ? ' 소득이 비어 있어 소득 기준(DSR)을 빼고 계산했어요.' : ''} 참고값이에요.`}${b.near ? '' : ' 이 단지 거래 가격과 차이가 커서 차트에는 선을 그리지 않았어요.'}`}</p>`);
 const halfChip = (color) => `<button data-s="band" class="${state.ap.band ? 'on' : ''}" title="눌러서 켜고 끄기"><i class="band" style="background:${css(color)}"></i>최근 거래의 가운데 50%</button>`;
 const halfText = (h, L) => `지난달까지 ${h.months}개월 동안 ${L} ${h.n}건의 가운데 50%는 <b>${h.lo === h.hi ? fmtEok(h.lo) : `${fmtEok(h.lo)} ~ ${fmtEok(h.hi)}`}</b>예요${L === '매매' ? ' (직거래 제외, 1~3층 포함)' : ' (신규·갱신과 1~3층 모두 포함)'}.`;
+const AREA_ROWS = 6; // 거래가 많은 순으로 먼저 보일 면적 수. 고른 면적과 관심 평형은 늘 보인다
 async function viewApt(code, key, id) {
   const region = requireRegion(code);
   const opts = monthOpts(APT_MONTHS);
@@ -2824,6 +2851,7 @@ async function viewApt(code, key, id) {
   const regionName = region.name.replace(/ \(.+\)/, '');
   const naverQ = encodeURIComponent(`${regionName} ${apt.name} 아파트`);
   const hogangQ = encodeURIComponent(apt.name);
+  const areaHelp = `조회 기간에 매매 또는 전세 거래가 있는 전용면적이에요. 거래가 없던 면적은 고를 수 없고, 조회 기간을 늘리면 더 오래전에 거래된 면적도 보여요. 원본 면적을 소수 둘째 자리까지 구분합니다.${!J && d.areas.some((a) => a.partialCount) ? ' 매매 건수는 지난달까지이고, 이번 달(신고 진행 중) 거래는 따로 셉니다.' : ''}${J && jCur.size ? ' 전세 건수는 지난달까지이고, 이번 달(신고 진행 중) 전세는 따로 셉니다.' : ''}`;
   app.innerHTML = `
     <div class="crumb"><a href="#/g/${esc(region.group)}">${esc(region.group)}</a> › <a href="#/r/${code}">${esc(region.name)}</a> ›</div>
     <div class="row">
@@ -2840,9 +2868,10 @@ async function viewApt(code, key, id) {
       <a href="https://rt.molit.go.kr/" target="_blank" rel="noopener" class="copy-name" title="단지명이 복사돼요. 검색창에 붙여넣으세요">국토부 실거래가</a>
       <span class="muted" id="copied" style="font-size:12px"></span>
     </p>
-    <div class="row" style="margin-bottom:16px"><span class="muted">전용면적</span><div class="seg" id="areas">${areas.map((a) => `<button data-a="${a.area}" class="${a.area === areaSel ? 'on' : ''}">${fmtArea(a.area, true)} <span class="muted">(${J ? `전세 ${jCount.get(a.area) || 0}건${jCur.get(a.area) ? ` · 이번 달 ${jCur.get(a.area)}건` : ''}` : a.partialOnly ? `이번 달 ${a.partialCount}건 · 신고 진행 중` : `매매 ${a.count}건${a.partialCount ? ` · 이번 달 ${a.partialCount}건` : ''}`})</span></button>`).join('')}</div>${isPy() ? ` ${tip(AREA_NOTE)}` : ''}</div>
+    <div class="row" style="margin-bottom:16px"><span class="muted">전용면적 ${tip(areaHelp)}</span><div class="seg" id="areas">${areas.map((a, i) => `<button data-a="${a.area}" class="${a.area === areaSel ? 'on' : ''}${areas.length > AREA_ROWS + 1 && i >= AREA_ROWS ? ' extra' : ''}">${fmtArea(a.area, true)} <span class="muted">(${J ? `전세 ${jCount.get(a.area) || 0}건${jCur.get(a.area) ? ` · 이번 달 ${jCur.get(a.area)}건` : ''}` : a.partialOnly ? `이번 달 ${a.partialCount}건 · 신고 진행 중` : `매매 ${a.count}건${a.partialCount ? ` · 이번 달 ${a.partialCount}건` : ''}`})</span></button>`).join('')}${areas.length > AREA_ROWS + 1 ? `<button type="button" id="areaMore"></button>` : ''}</div>${isPy() ? ` ${tip(AREA_NOTE)}` : ''}</div>
     <p class="watch-note" id="watchNote"></p>
-    <p class="muted">조회 기간에 매매 또는 전세 거래가 있는 전용면적이에요. 거래가 없던 면적은 고를 수 없고, 조회 기간을 늘리면 더 오래전에 거래된 면적도 보여요. 원본 면적을 소수 둘째 자리까지 구분합니다.${!J && d.areas.some((a) => a.partialCount) ? ' 매매 건수는 지난달까지이고, 이번 달(신고 진행 중) 거래는 따로 셉니다.' : ''}${J && jCur.size ? ' 전세 건수는 지난달까지이고, 이번 달(신고 진행 중) 전세는 따로 셉니다.' : ''}${A.apartmentNames(code, apt.dong, apt.name, apt.jibun).length > 1 ? ` 원본 명칭: ${esc(A.apartmentNames(code, apt.dong, apt.name, apt.jibun).filter((n) => n !== apt.name).join(', '))}` : ''}</p><div id="areaView"></div><div id="nearbyCard"></div><div id="syncHeld"></div>${memoCard(code, key)}`;
+    ${A.apartmentNames(code, apt.dong, apt.name, apt.jibun).length > 1 ? `<p class="muted">원본 명칭: ${esc(A.apartmentNames(code, apt.dong, apt.name, apt.jibun).filter((n) => n !== apt.name).join(', '))}</p>` : ''}
+    <div id="areaView"></div><div id="nearbyCard"></div><div id="syncHeld"></div>${memoCard(code, key)}`;
   renderHeld();
   Promise.all([getDevelopments(), getStations(), getCoords(code), getRenewal()]).then(([dev, st, co, rn]) => { if (!isStale(id)) nearbyCard(code, key, apt, dev, st, co, rn); });
   bindMonths(monthView, (m) => watch.setMonths(code, key, m));
@@ -2858,24 +2887,28 @@ async function viewApt(code, key, id) {
     const w = watch.get(code, key);
     document.getElementById('star').classList.toggle('on', !!w);
     app.querySelector('.cmp-add').dataset.area = areaSel;
-    document.querySelectorAll('#areas button').forEach((x) => x.classList.toggle('saved', !!w && x.dataset.a === w.area));
+    document.querySelectorAll('#areas [data-a]').forEach((x) => x.classList.toggle('saved', !!w && x.dataset.a === w.area));
+    // 고른 면적과 관심 평형은 늘 보이므로, 단추에는 실제로 숨은 수를 적는다
+    const moreAreas = document.getElementById('areaMore');
+    if (moreAreas) { const n = document.querySelectorAll('#areas .extra:not(.on):not(.saved)').length; moreAreas.hidden = !n; moreAreas.textContent = `다른 면적 ${n}개`; }
     const sel = `<b>${fmtArea(areaSel)}</b>`;
     const toWatch = '<a href="#/watch">관심단지에서 요약 보기 →</a>';
     note.innerHTML = !w
-      ? `★를 누르면 ${sel}를 관심 평형으로 관심단지에 저장해요. 관심단지에서 이 평형의 시세와 새로 확인된 거래를 모아 봐요. 가입 없이 이 브라우저에 저장돼요.`
+      ? `★를 누르면 ${sel}를 관심 평형으로 이 브라우저에 저장해요.`
       : w.area === areaSel
         ? `<span class="star on" aria-hidden="true">★</span> 관심 평형 ${sel}로 저장했어요. ${toWatch}`
         : `<span class="star on" aria-hidden="true">★</span> ${w.area ? `관심 평형은 <b>${fmtArea(w.area)}</b>예요` : '관심 평형을 고르지 않아 주력 평형으로 요약해요'}. <button type="button" class="btn" id="setArea">${fmtArea(areaSel)}${isPy() ? '을' : '를'} 관심 평형으로</button> ${toWatch}`;
     document.getElementById('setArea')?.addEventListener('click', () => { watch.setArea(code, key, areaSel); renderWatch(); });
   };
+  document.getElementById('areaMore')?.addEventListener('click', (e) => { document.getElementById('areas').classList.add('all'); e.currentTarget.remove(); });
   document.getElementById('star').addEventListener('click', () => {
     watch.toggle({ code, key, name: apt.name, jibun: apt.jibun, region: region.name, area: areaSel, months });
     renderWatch();
   });
-  document.querySelectorAll('#areas button').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('#areas [data-a]').forEach((b) => b.addEventListener('click', () => {
     areaSel = b.dataset.a;
     state.aptArea = { ...(state.aptArea || {}), [areaKey]: areaSel };
-    document.querySelectorAll('#areas button').forEach((x) => x.classList.toggle('on', x === b));
+    document.querySelectorAll('#areas [data-a]').forEach((x) => x.classList.toggle('on', x === b));
     renderWatch();
     renderArea();
   }));
@@ -2914,6 +2947,7 @@ async function viewApt(code, key, id) {
     const cur = d.partial.filter((t) => A.areaKey(t.area) === areaSel); // 이번 달(신고 진행 중): 목록에만
     const half = A.middleHalf(trades, sel.series.map((r) => r.ym));
     const budget = aptBudget(code, areaSel, trades, macro);
+    const srcName = jeonse.slice(-25).some((t) => (t.sourceApt || t.apt) !== apt.name); // 원본 명칭은 화면의 이름과 다를 때만
 
     document.getElementById('areaView').innerHTML = `
       <div class="kpis">
@@ -2921,7 +2955,7 @@ async function viewApt(code, key, id) {
         <div class="kpi"><div class="label">기간 내 최고가</div><div class="value num">${fmtEok(max?.price)}</div><div class="hint">${max ? `${max.date.slice(2).replace(/-/g, '.')} · ${max.floor}층` : '해당 기간 매매 거래 없음'}</div></div>
         <div class="kpi"><div class="label">최고가 대비</div><div class="value num">${delta(recent && max ? recent / max.price - 1 : null)}</div><div class="hint">6개월 이동평균 3개월 변화 ${delta(ind.chg3m)}</div></div>
         <div class="kpi"><div class="label">전세 시세</div><div class="value num">${fmtEok(jRecent)}</div><div class="hint">전세가율 ${fmtPct(ind.jeonseRatio, 0)} · 갭 ${jRecent && recent ? fmtEok(recent - jRecent) : '–'}${jeonse.length ? `<br>최근 ${Math.min(5, jeonse.length)}건: ${leaseMix(jeonse.slice(-5))}` : ''}${jCalc ? `<br><a href="#/me/jeonse/${Math.round(jRecent)}/${areaSel}/${Math.min(5, jeonse.length)}/${jeonse[jeonse.length - 1].date}">전세로 계산</a>` : ''}</div></div>
-        <div class="kpi"><div class="label">단지 국면</div><div class="value" style="font-size:16px;margin-top:6px">${phaseChip(ind.phase)}</div><div class="hint">거래가 적은 단지는 지역 국면도 함께 보세요</div></div>
+        ${ind.phase ? `<div class="kpi"><div class="label">단지 국면</div><div class="value" style="font-size:16px;margin-top:6px">${phaseChip(ind.phase)}</div><div class="hint">거래가 적은 단지는 지역 국면도 함께 보세요</div></div>` : ''}
       </div>
       <div class="card">
         <div class="tv-head">
@@ -2949,12 +2983,12 @@ async function viewApt(code, key, id) {
         <p class="muted tv-note">점이나 월봉을 누르면 상세 정보가 나와요 · <span class="up">빨간 테두리</span> = 신고가${cur.length ? ` · 이번 달 거래 ${cur.length}건은 신고 진행 중이라 차트·시세에 넣지 않았어요 (아래 최근 매매에 표시)` : ''}${pols.length ? policyNote(code) : ''}</p>
       </div>
       <div class="grid2">
-        <div class="card table-wrap"><h2>최근 매매</h2>${cur.length ? `<p class="muted" style="font-size:12px;margin:0 0 8px">${PARTIAL_HELP}</p>` : ''}<table><thead><tr><th class="l">계약일</th><th>층</th><th>거래가</th><th>평당가</th><th class="l">유형</th></tr></thead><tbody>
+        <div class="card table-wrap clip"><h2>최근 매매</h2>${cur.length ? `<p class="muted" style="font-size:12px;margin:0 0 8px">${PARTIAL_HELP}</p>` : ''}<table><thead><tr><th class="l">계약일</th><th>층</th><th>거래가</th><th>평당가</th><th class="l">유형</th></tr></thead><tbody>
           ${[...all.slice(-25), ...cur].reverse().map((t) => `<tr${t.bulk ? ' class="muted"' : ''}><td class="l">${t.date.slice(2).replace(/-/g, '.')}</td><td>${t.floor}</td><td>${fmtEok(t.price)}</td><td>${fmtMan(t.price / (t.area / PYEONG))}</td><td class="l muted">${t.partial ? `${partialTag} ` : ''}${esc(t.kind)}${t.sourceApt && t.sourceApt !== apt.name ? ` · ${esc(t.sourceApt)}` : ''}${t.bulk ? ` · <span class="tag" title="같은 날 직거래 ${BULK_HINT}">일괄</span>` : ''}</td></tr>`).join('')}
-        </tbody></table></div>
-        <div class="card table-wrap"><h2>최근 전세</h2><table><thead><tr><th class="l">계약일</th><th>층</th><th>보증금</th>${LEASE_TH}<th class="l">원본 명칭</th></tr></thead><tbody>
-          ${jeonse.slice(-25).reverse().map((t) => `<tr><td class="l">${t.date.slice(2).replace(/-/g, '.')}</td><td>${t.floor}</td><td>${fmtEok(t.deposit)}</td>${leaseCell(t)}<td class="l muted">${esc(t.sourceApt || t.apt)}</td></tr>`).join('') || '<tr><td class="l muted" colspan="5">전세 거래 없음</td></tr>'}
-        </tbody></table></div>
+        </tbody></table>${moreRows(Math.min(all.length, 25) + cur.length)}</div>
+        <div class="card table-wrap clip"><h2>최근 전세</h2><table><thead><tr><th class="l">계약일</th><th>층</th><th>보증금</th>${LEASE_TH}${srcName ? '<th class="l">원본 명칭</th>' : ''}</tr></thead><tbody>
+          ${jeonse.slice(-25).reverse().map((t) => `<tr><td class="l">${t.date.slice(2).replace(/-/g, '.')}</td><td>${t.floor}</td><td>${fmtEok(t.deposit)}</td>${leaseCell(t)}${srcName ? `<td class="l muted">${esc(t.sourceApt || t.apt)}</td>` : ''}</tr>`).join('') || '<tr><td class="l muted" colspan="5">전세 거래 없음</td></tr>'}
+        </tbody></table>${moreRows(Math.min(jeonse.length, 25))}</div>
       </div>`;
 
     aptChart(sel, trades, jeonse, '매매', pols, { half, budget });
@@ -3019,9 +3053,9 @@ async function viewApt(code, key, id) {
         ${half ? `<p class="tv-note">${halfText(half, '전세')}</p>` : ''}
         <p class="muted tv-note">점이나 월봉을 누르면 상세 정보가 나와요${cur.length ? ` · 이번 달 전세 ${cur.length}건은 신고 진행 중이라 차트·시세에 넣지 않았어요 (아래 최근 전세에 표시)` : ''}${pols.length ? policyNote(code) : ''}</p>
       </div>
-      <div class="card table-wrap"><h2>최근 전세</h2>${rentMissing(code) ? '<p class="muted" style="font-size:12px">이번 달 전세를 이번 갱신에서 받지 못해 지난달까지만 보여요.</p>' : ''}<table><thead><tr><th class="l">계약일</th><th>층</th><th>보증금</th>${LEASE_TH}<th>평당 전세가</th><th class="l">원본 명칭</th></tr></thead><tbody>
+      <div class="card table-wrap clip"><h2>최근 전세</h2>${rentMissing(code) ? '<p class="muted" style="font-size:12px">이번 달 전세를 이번 갱신에서 받지 못해 지난달까지만 보여요.</p>' : ''}<table><thead><tr><th class="l">계약일</th><th>층</th><th>보증금</th>${LEASE_TH}<th>평당 전세가</th><th class="l">원본 명칭</th></tr></thead><tbody>
         ${[...jeonse.slice(-40), ...cur].reverse().map((t) => `<tr><td class="l">${dd(t.date)}</td><td>${t.floor}</td><td>${fmtEok(t.deposit)}</td>${leaseCell(t)}<td>${fmtMan(t.deposit / (t.area / PYEONG))}</td><td class="l muted">${t.partial ? `${partialTag} ` : ''}${esc(t.sourceApt || t.apt)}</td></tr>`).join('')}
-      </tbody></table></div>`;
+      </tbody></table>${moreRows(Math.min(jeonse.length, 40) + cur.length)}</div>`;
     // 전세 거래를 차트의 주 시리즈로: 보증금을 price 자리에, 전세 이동평균을 ma 자리에
     aptChart({ ...sel, series: sel.series.map((r) => ({ ...r, ma: r.jeonseMa, jeonseMa: null })) }, jeonse.map((t) => ({ ...t, price: t.deposit })), [], '전세', pols, { half });
   }
@@ -3167,12 +3201,24 @@ async function viewPolicy(code, id) {
         <div class="tl-body">
           <div><span class="tag">${esc(p.category)}</span> <b>${esc(p.title)}</b>${p.ended ? ' <span class="tag">종료</span>' : ''}</div>
           <p class="muted tl-meta">${[`발표 ${fullDate(p.announced)}`, p.effective && `시행 ${fullDate(p.effective)}`, p.ended && `종료 ${fullDate(p.ended)}`, `대상 ${esc(policyRegions(p))}`].filter(Boolean).join(' · ')}</p>
-          <p>${esc(p.summary)}</p>
-          <a href="${esc(p.source)}" target="_blank" rel="noopener">원문 보기</a>
+          <p class="tl-sum" id="sum-${esc(p.id)}">${esc(p.summary)}</p>
+          <div class="tl-links"><button type="button" aria-expanded="false" aria-controls="sum-${esc(p.id)}" hidden>자세히</button><a href="${esc(p.source)}" target="_blank" rel="noopener">원문 보기</a></div>
         </div>
       </li>`;
     }).join('') || '<li class="muted">해당하는 정책이 없어요.</li>';
+    fit();
   };
+  // 긴 설명은 세 줄만 보인다. 넘치는 것에만 '자세히'를 붙이고, 창 너비가 바뀌면 다시 잰다
+  const polList = document.getElementById('polList');
+  const fit = () => polList.querySelectorAll('.tl-sum:not(.open)').forEach((p) => { p.nextElementSibling.firstElementChild.hidden = p.scrollHeight <= p.clientHeight + 1; });
+  polList.addEventListener('click', (e) => {
+    const b = e.target.closest('.tl-links button');
+    if (!b) return;
+    const open = b.closest('.tl-body').querySelector('.tl-sum').classList.toggle('open');
+    b.textContent = open ? '접기' : '자세히';
+    b.setAttribute('aria-expanded', String(open));
+  });
+  new ResizeObserver(fit).observe(polList);
   app.querySelectorAll('#polCat button').forEach((btn) => btn.addEventListener('click', () => {
     app.querySelectorAll('#polCat button').forEach((x) => x.classList.toggle('on', x === btn));
     render(btn.dataset.c);
@@ -5085,18 +5131,19 @@ async function viewScore(id) {
   }
   const bars = (r) => `<span class="score-bars" aria-hidden="true">${Sc.ITEMS.filter((x) => w[x.id]).map(({ id: k, name }) => `<i title="${name} ${r.items[k].s == null ? '자료 없음' : Math.round(r.items[k].s)}" class="${r.items[k].s == null ? 'none' : ''}" style="flex:${w[k]}"><b style="height:${r.items[k].s ?? 0}%"></b></i>`).join('')}</span>`;
   const nameOf = (k) => Sc.ITEMS.find((x) => x.id === k).name;
-  const lack = (t) => (t.missing.length ? `<span class="tag" title="빠진 항목: ${t.missing.map(nameOf).join(', ')}">${t.missing.map(nameOf).join('·')} 빠짐</span>` : '');
+  let allLack = []; // 모든 줄에서 똑같이 빠진 항목(예: 예산을 넣지 않음)은 목록 위에 한 번만 적는다
+  const lack = (t, skip) => { const ks = t.missing.filter((k) => !skip.includes(k)); return ks.length ? `<span class="tag" title="빠진 항목: ${ks.map(nameOf).join(', ')}">${ks.map(nameOf).join('·')} 빠짐</span>` : ''; };
   const partial = (code) => (hasMissing(code) || finder.missing.includes(code) ? '<span class="tag">일부 달 자료 누락</span>' : '');
   const scoreCell = (r, n) => `<span class="score-no num">${r.t.ranked ? `${n}위` : '–'}</span>`;
   const big = (t) => `<span class="score-val num">${t.score == null ? '–' : t.score.toFixed(1)}</span>`;
 
   function regionHtml(r, i) {
-    return `<details class="card score-row" data-row="${r.code}"><summary>${scoreCell(r, i + 1)}<span class="score-name"><b>${esc(short(r.code))}</b> ${lack(r.t)}${partial(r.code)}</span>${bars(r)}${big(r.t)}</summary>
+    return `<details class="card score-row" data-row="${r.code}"><summary>${scoreCell(r, i + 1)}<span class="score-name"><b>${esc(short(r.code))}</b> ${lack(r.t, allLack)}${partial(r.code)}</span>${bars(r)}${big(r.t)}</summary>
       <div class="score-body">${detail(r, false)}<p class="links find-links"><button type="button" class="btn" data-apts="${r.code}">이 지역 단지 순위</button> <a href="#/r/${r.code}">지역 화면 →</a></p></div></details>`;
   }
   function aptHtml(r, i) {
     const { x, code } = r, on = watch.has(code, x.key);
-    return `<details class="card score-row" data-row="${code}|${esc(x.key)}|${x.band}"><summary>${scoreCell(r, i + 1)}<span class="score-name"><b>${esc(x.apt)}</b> <span class="muted">${esc(short(code))} ${esc(x.dong)}${x.built ? ` · ${x.built}년` : ''} · ${fmtArea(x.area, true)} · 거래 중간값 ${fmtEok(x.mid)}</span> ${lack(r.t)}${partial(code)}</span>${bars(r)}${big(r.t)}</summary>
+    return `<details class="card score-row" data-row="${code}|${esc(x.key)}|${x.band}"><summary>${scoreCell(r, i + 1)}<span class="score-name"><b>${esc(x.apt)}</b> <span class="muted">${esc(short(code))} ${esc(x.dong)}${x.built ? ` · ${x.built}년` : ''} · ${fmtArea(x.area, true)} · 거래 중간값 ${fmtEok(x.mid)}</span> ${lack(r.t, allLack)}${partial(code)}</span>${bars(r)}${big(r.t)}</summary>
       <div class="score-body">${detail(r, true)}<p class="links find-links"><a href="#/a/${code}/${encodeURIComponent(x.key)}" data-open="${esc(x.key)}" data-code="${code}" data-area="${x.area}">단지 화면 →</a> <button type="button" class="star ${on ? 'on' : ''}" data-star="${i}" aria-pressed="${on}" aria-label="${esc(x.apt)} 관심단지에 저장" title="관심단지에 저장 (${fmtArea(x.area, true)}를 관심 평형으로)">★</button> ${cmpButton(code, x.key, x.area)}</p></div></details>`;
   }
 
@@ -5108,11 +5155,12 @@ async function viewScore(id) {
     const none = !Sc.ITEMS.some((x) => w[x.id]);
     rows = none ? [] : ranked(apt ? aptRows : regionRows);
     const first = rows[0]?.t.ranked ? rows[0] : null;
+    allLack = rows.length ? rows[0].t.missing.filter((k) => rows.every((r) => r.t.missing.includes(k))) : [];
     const list = apt ? rows.slice(0, shown) : rows;
     const bandText = cond.band === 'all' ? '모든 면적' : `전용 ${bandName(cond.band)}`;
     out().innerHTML = none ? '<p class="card muted">가중치가 모두 0이에요. 중요한 항목의 가중치를 올려 주세요.</p>' : `
       ${first ? `<p class="lead">내 기준 1위 <b>${esc(apt ? `${short(first.code)} ${first.x.apt}` : short(first.code))}</b> ${first.t.score.toFixed(1)}점 <span class="muted">${apt ? `${bandText} 단지 ${rows.length.toLocaleString()}곳` : `${rows.length}개 지역`} 중</span></p>` : ''}
-      <p class="find-past">지금까지의 숫자를 내가 정한 가중치로 줄 세운 것이에요. <b>앞으로의 가격이나 지금 나온 매물을 뜻하지 않아요.</b></p>
+      <p class="find-past">지금까지의 숫자를 내가 정한 가중치로 줄 세운 것이에요. <b>앞으로의 가격이나 지금 나온 매물을 뜻하지 않아요.</b>${allLack.length ? ` 모든 점수에서 ${allLack.map(nameOf).join('·')} 항목은 빠져 있어요.` : ''}</p>
       ${list.map(apt ? aptHtml : regionHtml).join('') || `<p class="card muted">${hasBudget && ui.only ? `이 조건으로는 ${word} 이하로 체결된 거래가 있는 단지가 없어요.` : '이 조건에 맞는 거래가 없어요.'}</p>`}
       ${list.length < rows.length ? `<button type="button" class="btn" id="scoreMore">${Math.min(SCORE_ROWS, rows.length - list.length)}개 더 보기 (${list.length} / ${rows.length.toLocaleString()})</button>` : ''}`;
     out().querySelectorAll('details').forEach((d) => { if (open.has(d.dataset.row)) d.open = true; });
