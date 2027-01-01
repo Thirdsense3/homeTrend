@@ -1271,6 +1271,7 @@ const optsBox = document.getElementById('opts');
 document.addEventListener('click', (e) => { if (!optsBox.contains(e.target)) optsBox.open = false; });
 optsBox.addEventListener('keydown', (e) => { if (e.key === 'Escape' && optsBox.open) { optsBox.open = false; optsBox.querySelector('summary').focus(); } });
 window.addEventListener('hashchange', () => { optsBox.open = false; });
+app.addEventListener('click', (e) => { const b = e.target.closest('[data-feed-more]'); if (b) { b.parentNode.classList.add('all'); b.parentNode.querySelector('.extra').focus(); b.remove(); } });
 // 긴 표는 앞부분만 보이고 단추로 나머지를 편다 (.clip은 style.css)
 app.addEventListener('click', (e) => { const b = e.target.closest('[data-unclip]'); if (b) { b.closest('.clip').classList.remove('clip'); b.remove(); } });
 
@@ -1607,7 +1608,7 @@ async function renderFeed(group, id, mine) { // mine: 위에 내 후보가 있�
   const surgeNote = `<p class="muted" style="font-size:12px;margin:4px 0 0">급등: ${SURGE_NOTE}</p>`;
   el.innerHTML = `<div class="card feed">${head}
     <p>${esc(group)}에서 새로 확인된 매매 <b class="num">${total.toLocaleString()}건</b>${highs ? ` · <span class="up">신고가 ${highs}건</span>` : ''}${dels.length ? ` · 삭제 ${dels.length}건` : ''}</p>
-    ${top.length ? `<p class="feed-regions">${top.slice(0, FEED_REGIONS).map((r) => `<a href="#/r/${r.code}">${esc(regionShort(r.code))} <span class="num">${r.added}</span></a>`).join('')}${top.length > FEED_REGIONS ? `<span class="muted">외 ${top.length - FEED_REGIONS}곳</span>` : ''}</p>` : ''}
+    ${top.length ? `<p class="feed-regions">${top.map((r, i) => `<a${i < FEED_REGIONS ? '' : ' class="extra"'} href="#/r/${r.code}">${esc(regionShort(r.code))} <span class="num">${r.added}</span></a>`).join('')}${top.length > FEED_REGIONS ? `<button type="button" data-feed-more>외 ${top.length - FEED_REGIONS}곳</button>` : ''}</p>` : ''}
     ${watchLine}
     ${polList}
     ${wide.length ? lines(wide) + surgeNote : ''}
@@ -2547,7 +2548,8 @@ async function viewRegion(code, id) {
     const term = q.value.trim();
     const rows = d.apartments.filter((r) => !term || A.apartmentNames(code, r.dong, r.apt, r.jibun).some((n) => norm(n).includes(norm(term))) || norm(r.dong).includes(norm(term)));
     thead.innerHTML = tableHead(cols, 'apts', state.sort.apts);
-    document.getElementById('aptSort').innerHTML = sortSelect(cols.filter(([k]) => k !== 'peakPrice'), 'apts', state.sort.apts); // 모바일 목록에는 최고가 금액을 빼고 최고가 대비만 둔다
+    document.getElementById('aptSort').innerHTML = sortSelect(cols, 'apts', state.sort.apts);
+    document.getElementById('aptTable').classList.toggle('by-peak', state.sort.apts[0] === 'peakPrice'); // 모바일 목록은 최고가로 정렬했을 때만 그 금액을 보인다
     more.hidden = rows.length <= shown;
     more.textContent = `단지 더 보기 (${Math.min(shown, rows.length)} / ${rows.length.toLocaleString()})`;
     tbody.innerHTML = (rows.length ? sortRows(rows, cols, state.sort.apts).slice(0, shown) : [])
@@ -2866,7 +2868,7 @@ async function viewApt(code, key, id) {
       <a href="https://rt.molit.go.kr/" target="_blank" rel="noopener" class="copy-name" title="단지명이 복사돼요. 검색창에 붙여넣으세요">국토부 실거래가</a>
       <span class="muted" id="copied" style="font-size:12px"></span>
     </p>
-    <div class="row" style="margin-bottom:16px"><span class="muted">전용면적 ${tip(areaHelp)}</span><div class="seg" id="areas">${areas.map((a, i) => `<button data-a="${a.area}" class="${a.area === areaSel ? 'on' : ''}${areas.length > AREA_ROWS + 1 && i >= AREA_ROWS ? ' extra' : ''}">${fmtArea(a.area, true)} <span class="muted">(${J ? `전세 ${jCount.get(a.area) || 0}건${jCur.get(a.area) ? ` · 이번 달 ${jCur.get(a.area)}건` : ''}` : a.partialOnly ? `이번 달 ${a.partialCount}건 · 신고 진행 중` : `매매 ${a.count}건${a.partialCount ? ` · 이번 달 ${a.partialCount}건` : ''}`})</span></button>`).join('')}${areas.length > AREA_ROWS + 1 ? `<button type="button" id="areaMore">다른 면적 ${areas.length - AREA_ROWS}개</button>` : ''}</div>${isPy() ? ` ${tip(AREA_NOTE)}` : ''}</div>
+    <div class="row" style="margin-bottom:16px"><span class="muted">전용면적 ${tip(areaHelp)}</span><div class="seg" id="areas">${areas.map((a, i) => `<button data-a="${a.area}" class="${a.area === areaSel ? 'on' : ''}${areas.length > AREA_ROWS + 1 && i >= AREA_ROWS ? ' extra' : ''}">${fmtArea(a.area, true)} <span class="muted">(${J ? `전세 ${jCount.get(a.area) || 0}건${jCur.get(a.area) ? ` · 이번 달 ${jCur.get(a.area)}건` : ''}` : a.partialOnly ? `이번 달 ${a.partialCount}건 · 신고 진행 중` : `매매 ${a.count}건${a.partialCount ? ` · 이번 달 ${a.partialCount}건` : ''}`})</span></button>`).join('')}${areas.length > AREA_ROWS + 1 ? `<button type="button" id="areaMore"></button>` : ''}</div>${isPy() ? ` ${tip(AREA_NOTE)}` : ''}</div>
     <p class="watch-note" id="watchNote"></p>
     ${A.apartmentNames(code, apt.dong, apt.name, apt.jibun).length > 1 ? `<p class="muted">원본 명칭: ${esc(A.apartmentNames(code, apt.dong, apt.name, apt.jibun).filter((n) => n !== apt.name).join(', '))}</p>` : ''}
     <div id="areaView"></div><div id="nearbyCard"></div><div id="syncHeld"></div>${memoCard(code, key)}`;
@@ -2886,6 +2888,9 @@ async function viewApt(code, key, id) {
     document.getElementById('star').classList.toggle('on', !!w);
     app.querySelector('.cmp-add').dataset.area = areaSel;
     document.querySelectorAll('#areas [data-a]').forEach((x) => x.classList.toggle('saved', !!w && x.dataset.a === w.area));
+    // 고른 면적과 관심 평형은 늘 보이므로, 단추에는 실제로 숨은 수를 적는다
+    const moreAreas = document.getElementById('areaMore');
+    if (moreAreas) { const n = document.querySelectorAll('#areas .extra:not(.on):not(.saved)').length; moreAreas.hidden = !n; moreAreas.textContent = `다른 면적 ${n}개`; }
     const sel = `<b>${fmtArea(areaSel)}</b>`;
     const toWatch = '<a href="#/watch">관심단지에서 요약 보기 →</a>';
     note.innerHTML = !w
