@@ -40,14 +40,14 @@ test('기존 대출 이자만큼 소득 기준이 줄고, 전세대출은 갚는
 });
 
 test('신혼·청년 우대 90%·4.5억은 확인된 값으로만', () => {
-  const who = (raw, young) => J.bankLimit(sum(raw), { deposit: 30000, rate: 4, young });
-  assert.equal(who({ income: 5000 }, true).loan, 27000);
-  assert.equal(who({ income: 5001 }, true).who, null);
+  const who = (raw, age) => J.bankLimit(sum(raw), { deposit: 30000, rate: 4, age });
+  assert.equal(who({ income: 5000 }, 'u35').loan, 27000);
+  assert.equal(who({ income: 5001 }, 'u25').who, null);
   assert.equal(who({ income: 5000 }, null).who, null);
   assert.equal(who({ newlywed: 'yes', income: 3000, spouseIncome: 3000 }).who, '신혼부부');
   assert.equal(who({ newlywed: 'yes', income: 3000, spouseIncome: 3001 }).who, null);
-  assert.equal(who({ married: true, income: 3000 }, true).who, null); // 배우자 소득을 모름
-  assert.equal(J.bankLimit(sum({ income: 5000 }), { deposit: 60000, rate: 4, young: true }).loan, 45000);
+  assert.equal(who({ married: true, income: 3000 }, 'u35').who, null); // 배우자 소득을 모름
+  assert.equal(J.bankLimit(sum({ income: 5000 }), { deposit: 60000, rate: 4, age: 'u35' }).loan, 45000);
 });
 
 test('필요한 내 돈·빌릴 돈·이자', () => {
@@ -92,18 +92,18 @@ test('버팀목(수도권): 일반 70%·1.2억, 신혼·2자녀 80%·2.5억, 소
   assert.equal(g.status, 'yes'); assert.equal(g.limit, 25000);
   assert.equal(fund({ income: 5000, assets: 37400 }).general.status, 'yes');
   assert.equal(fund({ income: 5000, assets: 37401 }).general.status, 'no');
-  assert.equal(fund({ income: 5000 }, { over85: true }).general.status, 'no');
+  assert.equal(fund({ income: 5000 }, { size: 'l' }).general.status, 'no');
   assert.equal(fund({ income: 5000, loans: [{ kind: 'jeonse', balance: 100 }] }).general.status, 'need');
   assert.equal(fund({ income: 5000, loans: [{ kind: 'mortgage', balance: 100 }] }).general.status, 'no');
 });
 
 test('청년전용: 나이를 모르면 묻고, 1.5억·80%', () => {
-  const y = (young, o) => fund({ income: 3500 }, { young, ...o }).youth;
+  const y = (age, o) => fund({ income: 3500 }, { age, ...o }).youth;
   assert.equal(y(null).status, 'need');
   assert.match(y(null).checks.find((c) => c.label === '나이').text, /나이 입력 필요/);
-  assert.equal(y(false).status, 'no');
-  assert.equal(y(true).status, 'yes'); assert.equal(y(true).limit, 15000); assert.equal(y(true).rate, 2.5);
-  assert.equal(y(true, { deposit: 10000 }).limit, 8000);
+  assert.equal(y('no').status, 'no');
+  assert.equal(y('u35').status, 'yes'); assert.equal(y('u35').limit, 15000); assert.equal(y('u35').rate, 2.5);
+  assert.equal(y('u35', { deposit: 10000 }).limit, 8000);
 });
 
 test('신혼부부전용: 합산이 넘어도 한 사람이 5천만 이하면 되고 금리 0.3%p 가산', () => {
@@ -127,4 +127,47 @@ test('버팀목으로 들어갈 때의 내 돈과 이자', () => {
   const g = fund({ income: 5000, cash: 20000 }).general; // 3억 + 수수료 90만 − 2억
   assert.equal(g.plan.loan, 10090); near(g.plan.interest, (10090 * 0.032) / 12);
   assert.equal(fund({ income: null }).general.plan, null);
+});
+
+test('지금 전세대출은 돌려받을 보증금에서 갚는다: 뺐다고 답하지 않으면 가진 돈에서 뺀다', () => {
+  const s = sum({ cash: 0, deposit: 20000, income: 5000, loans: [{ kind: 'jeonse', balance: 15000, rate: 4 }] });
+  const a = J.settle(s);
+  assert.equal(a.funds, 5000); assert.equal(a.repay, 15000); assert.equal(a.askNet, true);
+  assert.equal(J.evaluate(a, { deposit: 30000, rate: 4 }).plan.left, -1090);
+  assert.equal(J.settle(s, true).funds, 20000);
+  const none = J.settle(sum({ loans: [{ kind: 'jeonse', balance: 15000 }] })); // 돌려받을 보증금을 넣지 않음
+  assert.equal(none.funds, 20000); assert.equal(none.askNet, false);
+});
+
+test('만 25세 미만 단독세대주의 청년전용 버팀목: 1.2억, 60㎡', () => {
+  const y = (size, raw = {}) => fund({ income: 3000, ...raw }, { age: 'u25', size, deposit: 20000 }).youth;
+  assert.equal(y('s').status, 'yes'); assert.equal(y('s').limit, 12000);
+  assert.equal(y('m').status, 'need');
+  assert.equal(y('m', { married: true, spouseIncome: 0 }).limit, 15000);
+});
+
+test('일반 버팀목 한도: 신혼 여부를 몰라도 자격이 되는 경우만 본다', () => {
+  const raw = { income: 5000, married: true, newlywed: null, spouseIncome: 0 };
+  const a = fund(raw, { deposit: 35000 }).general; // 3억 초과라 신혼이어야만 된다
+  assert.equal(a.status, 'need'); assert.equal(a.limit, 25000); assert.equal(a.limitPlus, null);
+  const b = fund(raw, { deposit: 30000 }).general;
+  assert.equal(b.status, 'yes'); assert.equal(b.limit, 12000); assert.equal(b.limitPlus, 24000);
+});
+
+test('신생아 특례: 혼인신고 전이라도 다른 부모 소득을 모르면 금리를 정하지 않는다', () => {
+  const n = fund({ newborn: true, income: 5000 }).newborn;
+  assert.equal(n.status, 'need'); assert.equal(n.rate, null); assert.equal(n.plan, null);
+  assert.equal(fund({ newborn: true, income: 5000, spouseIncome: 5000 }).newborn.rate, 2.85);
+});
+
+test('신혼부부전용: 배우자만 5천만 이하면 배우자가 신청해야 한다고 알린다', () => {
+  const w = (income, spouseIncome) => fund({ newlywed: 'yes', income, spouseIncome }).newlywed;
+  assert.match(w(8000, 4000).note, /배우자가 신청/);
+  assert.equal(w(4000, 8000).note, undefined);
+  assert.equal(w(5500, 2000).note, undefined); // 합산 7.5천만 이하
+});
+
+test('만원 미만이 모자라도 모자란 것으로 본다', () => {
+  const r = J.evaluate(sum({ cash: 6110, income: 5000 }), { deposit: 30100, rate: 4 });
+  assert.equal(r.plan.own, 6111); assert.equal(r.plan.left, -1);
 });
