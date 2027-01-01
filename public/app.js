@@ -2871,7 +2871,7 @@ async function viewApt(code, key, id) {
     <div class="row" style="margin-bottom:16px"><span class="muted">전용면적 ${tip(areaHelp)}</span><div class="seg" id="areas">${areas.map((a, i) => `<button data-a="${a.area}" class="${a.area === areaSel ? 'on' : ''}${areas.length > AREA_ROWS + 1 && i >= AREA_ROWS ? ' extra' : ''}">${fmtArea(a.area, true)} <span class="muted">(${J ? `전세 ${jCount.get(a.area) || 0}건${jCur.get(a.area) ? ` · 이번 달 ${jCur.get(a.area)}건` : ''}` : a.partialOnly ? `이번 달 ${a.partialCount}건 · 신고 진행 중` : `매매 ${a.count}건${a.partialCount ? ` · 이번 달 ${a.partialCount}건` : ''}`})</span></button>`).join('')}${areas.length > AREA_ROWS + 1 ? `<button type="button" id="areaMore"></button>` : ''}</div>${isPy() ? ` ${tip(AREA_NOTE)}` : ''}</div>
     <p class="watch-note" id="watchNote"></p>
     ${A.apartmentNames(code, apt.dong, apt.name, apt.jibun).length > 1 ? `<p class="muted">원본 명칭: ${esc(A.apartmentNames(code, apt.dong, apt.name, apt.jibun).filter((n) => n !== apt.name).join(', '))}</p>` : ''}
-    <div id="areaView"></div><div id="nearbyCard"></div><div id="syncHeld"></div>${memoCard(code, key)}`;
+    <div id="areaView"></div><div id="nearbyCard"></div><div id="syncHeld"></div>${memoCard(code, key, '임장 메모', true)}`;
   renderHeld();
   Promise.all([getDevelopments(), getStations(), getCoords(code), getRenewal()]).then(([dev, st, co, rn]) => { if (!isStale(id)) nearbyCard(code, key, apt, dev, st, co, rn); });
   bindMonths(monthView, (m) => watch.setMonths(code, key, m));
@@ -5357,7 +5357,8 @@ function memoStatus(id) {
   if (!window.Memo.isEmpty(m) && !(b?.p && window.Memo.same(b.p, m))) return `${when}${esc(vaultKey.error) || '암호화하는 중…'}`;
   return `${when}암호화해서 다른 기기와 맞춰요.`;
 }
-const memoCard = (code, key, title = '임장 메모') => { const id = memoId(code, key); return `<section class="card memo" data-memo="${esc(id)}"><h2>${title}</h2><div class="memo-body">${memoBody(id)}</div></section>`; };
+// fold: 적은 메모가 없으면 모바일에서 입력칸을 접어 둔다 (style.css의 .memo.fold). PC에서는 늘 펼쳐 보인다
+const memoCard = (code, key, title = '임장 메모', fold = false) => { const id = memoId(code, key); return `<section class="card memo ${fold && window.Memo.isEmpty(memoStore.get(id)) ? 'fold' : ''}" data-memo="${esc(id)}"><h2>${title}</h2><div class="memo-start"><span class="muted">집을 보고 온 느낌을 적어 둘 수 있어요.</span><button type="button" class="btn" data-memo-start>메모 쓰기</button></div><div class="memo-body">${memoBody(id)}</div></section>`; };
 function readMemo(el) {
   return window.Memo.normalize({
     note: el.querySelector('.memo-note').value,
@@ -5381,7 +5382,10 @@ app.addEventListener('click', (e) => {
   const el = e.target.closest('[data-memo]');
   if (!el) return;
   const rate = e.target.closest('[data-rate]');
-  if (rate) {
+  if (e.target.closest('[data-memo-start]')) {
+    el.classList.remove('fold');
+    el.querySelector('[data-rate]')?.focus(); // 글 입력칸에 두면 화면 키보드가 바로 올라온다
+  } else if (rate) {
     const on = !rate.classList.contains('on'); // 고른 것을 다시 누르면 지운다
     rate.parentElement.querySelectorAll('button').forEach((b) => { b.classList.toggle('on', on && b === rate); b.setAttribute('aria-pressed', on && b === rate); });
     saveMemo(el);
@@ -5408,6 +5412,7 @@ document.addEventListener('ht:memo', () => {
   for (const el of memoEls()) {
     const id = el.dataset.memo, shown = readMemo(el), saved = memoStore.get(id);
     if (window.Memo.same(shown, saved) || (window.Memo.isEmpty(shown) && window.Memo.isEmpty(saved))) continue;
+    if (!window.Memo.isEmpty(saved)) el.classList.remove('fold');
     el.querySelector('.memo-body').innerHTML = memoBody(id);
   }
 });
