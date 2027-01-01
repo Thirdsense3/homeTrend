@@ -611,6 +611,8 @@ ul.changes a { color: var(--series-1); text-decoration: none; }
 .cmp-memo > summary { cursor: pointer; padding: 6px 0; }
 .cmp-memo .memo h2 { display: none; }
 .memo { margin-top: 16px; }
+.memo-start { display: none; align-items: center; justify-content: space-between; gap: 12px; }
+.memo-start .btn { flex: none; }
 .memo-row { display: grid; grid-template-columns: minmax(110px, 160px) auto minmax(0, 1fr) auto; gap: 8px; align-items: center; margin-bottom: 8px; }
 .memo-row input, .memo-note { font: inherit; font-size: 14px; color: var(--ink); background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; min-width: 0; width: 100%; }
 .memo-row .memo-label { background: none; border-color: transparent; padding-left: 0; font-weight: 500; }
@@ -624,6 +626,8 @@ ul.changes a { color: var(--series-1); text-decoration: none; }
 .memo-mark.good { color: var(--series-1); }
 .memo-mark.bad { color: var(--up); }
 @media (max-width: 720px) {
+  .memo.fold .memo-start { display: flex; }
+  .memo.fold .memo-body { display: none; }
   .memo-row { grid-template-columns: minmax(0, 1fr) auto auto; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
   .memo-row .memo-desc { grid-column: 1 / -1; grid-row: 2; }
   .cmp { min-width: calc(76px + var(--n) * 140px); }
