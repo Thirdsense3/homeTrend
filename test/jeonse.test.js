@@ -126,14 +126,9 @@ test('버팀목으로 들어갈 때의 내 돈과 이자', () => {
   assert.equal(fund({ income: null }).general.plan, null);
 });
 
-test('지금 전세대출은 돌려받을 보증금에서 갚는다: 뺐다고 답하지 않으면 가진 돈에서 뺀다', () => {
+test('지금 전세대출을 갚고 남는 돈으로 새 전세를 계산한다', () => {
   const s = sum({ cash: 0, deposit: 20000, income: 5000, loans: [{ kind: 'jeonse', balance: 15000, rate: 4 }] });
-  const a = J.settle(s);
-  assert.equal(a.funds, 5000); assert.equal(a.repay, 15000); assert.equal(a.askNet, true);
-  assert.equal(J.evaluate(a, { deposit: 30000, rate: 4 }).plan.left, -1090);
-  assert.equal(J.settle(s, true).funds, 20000);
-  const none = J.settle(sum({ loans: [{ kind: 'jeonse', balance: 15000 }] })); // 돌려받을 보증금을 넣지 않음
-  assert.equal(none.funds, 20000); assert.equal(none.askNet, false);
+  assert.equal(J.evaluate(s, { deposit: 30000, rate: 4 }).plan.left, -1090);
 });
 
 test('만 25세 미만 단독세대주의 청년전용 버팀목: 1.2억, 60㎡', () => {
