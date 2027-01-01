@@ -3684,7 +3684,13 @@ const fmtLocalTime = (iso) => {
 };
 const pfSame = (a, b) => JSON.stringify({ ...window.Profile.normalize(a), updated: null }) === JSON.stringify({ ...window.Profile.normalize(b), updated: null });
 const profileStore = {
-  get() { try { return window.Profile.normalize(JSON.parse(localStorage.getItem(PROFILE_KEY))); } catch (_) { return window.Profile.normalize(null); } },
+  get() {
+    let p;
+    try { p = window.Profile.normalize(JSON.parse(localStorage.getItem(PROFILE_KEY))); } catch (_) { return window.Profile.normalize(null); }
+    // 예전에는 이 답을 전세 계산 칸에서 받았다. 아직 여기서 답하지 않았으면 그 답을 쓴다
+    if (p.depositNet != null) return p;
+    try { return JSON.parse(localStorage.getItem('homeTrend.jeonse'))?.net === true ? { ...p, depositNet: true } : p; } catch (_) { return p; }
+  },
   // 입력이 실제로 바뀌었을 때만 저장 시각을 바꾸고 암호화해 보낸다
   set(p) {
     if (pfSame(p, this.get()) && localStorage.getItem(PROFILE_KEY)) return true;
@@ -4586,6 +4592,7 @@ const jeonseStore = {
     const ref = v?.ref;
     return {
       on: v?.on === true, // '내 조건'에서 전세 계산을 골랐는지
+      net: v?.net === true ? true : null, // 예전 답 (profileStore.get이 읽는다)
       deposit: num(v?.deposit, 1, 1e7), rate: num(v?.rate, 0, 30), size: ['s', 'm', 'l'].includes(v?.size) ? v.size : 'm',
       age: Object.hasOwn(window.Jeonse.AGES, v?.age) ? v.age : null,
       ref: Number.isInteger(ref?.n) && ref.n > 0 && /^\d{4}-\d{2}-\d{2}$/.test(ref.date || '') ? { n: ref.n, date: ref.date } : null,
