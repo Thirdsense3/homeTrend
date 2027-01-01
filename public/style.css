@@ -439,6 +439,9 @@ ul.changes a { color: var(--series-1); text-decoration: none; }
 .pf-sec { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
 .pf-sec h3 { margin: 0 0 12px; font-size: 14px; }
 .pf-calc { margin-top: 16px; }
+.pf-mode { margin-top: 16px; }
+.pf-mode + .pf-calc { margin-top: 8px; }
+.pf-calc #jeonseOut { margin-top: 16px; }
 .pf-more { margin-top: 12px; }
 .pf-more .pf-grid { margin-top: 12px; }
 .pf-lead { font-size: 13px; margin: 0 0 8px; }

@@ -287,6 +287,7 @@ function write(rel, data) {
   fs.copyFileSync(path.join(ROOT, 'lib', 'profile.js'), path.join(DIST, 'profile.js'));
   fs.copyFileSync(path.join(ROOT, 'lib', 'vault.js'), path.join(DIST, 'vault.js'));
   fs.copyFileSync(path.join(ROOT, 'lib', 'loan.js'), path.join(DIST, 'loan.js'));
+  fs.copyFileSync(path.join(ROOT, 'lib', 'jeonse.js'), path.join(DIST, 'jeonse.js'));
   fs.copyFileSync(path.join(ROOT, 'lib', 'nearby.js'), path.join(DIST, 'nearby.js'));
   fs.copyFileSync(path.join(ROOT, 'lib', 'finder.js'), path.join(DIST, 'finder.js'));
   fs.copyFileSync(path.join(ROOT, 'lib', 'score.js'), path.join(DIST, 'score.js'));
