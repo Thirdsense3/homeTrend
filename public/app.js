@@ -3423,7 +3423,7 @@ async function compareHeldProfile(h) {
     return `<div><b>${title}</b><ul>
       <li>저장 ${fmtLocalTime(p.updated)}</li>
       <li>쓸 수 있는 자금 ${s.funds == null ? '–' : fmtEok(s.funds)}</li>
-      <li>심사 소득 ${s.income == null ? '–' : fmtEok(s.income)}</li>
+      <li>넣은 연소득 ${s.income == null ? '–' : fmtEok(s.income)}</li>
       <li>기존 대출 ${s.debt ? fmtEok(s.debt) : '없음'} · 주택 ${p.homes ?? '–'}채</li></ul></div>`;
   };
   const [a, b] = heldTitles(h);
@@ -4082,7 +4082,14 @@ async function viewProfile([preCode, prePrice, preArea, preJeonse, preN, preDate
     <section class="pf-sec"><h3>소득</h3><div class="pf-grid">
       ${pfMoney('income', '본인 연소득 (세전)', p.income, '대출 심사에서 보는 소득이에요. 근로소득은 원천징수영수증의 총급여를 넣어요.')}
       ${pfMoney('spouseIncome', '배우자 연소득 (세전)', p.spouseIncome)}
-    </div>${pfCheck('joint', '대출 심사에 배우자 소득 합산', p.joint, '배우자의 소득과 대출을 함께 봐요. 합산하려면 배우자의 대출도 기존 대출에 넣어 주세요. 배우자가 갚는 대출이 많으면 빌릴 수 있는 돈이 오히려 줄 수도 있어요.')}</section>
+    </div><details class="pf-more" ${[p.incomePrev, p.incomePrev2, p.spousePrev, p.spousePrev2].some((v) => v != null) ? 'open' : ''}><summary>소득이 한 해 사이 ${Ln.RULES.incomeReview.avg2}% 넘게 늘었나요? 지난 소득도 넣어 주세요</summary>
+      <p class="muted pf-lead">${fmtDate(Ln.RULES.incomeReview.from)}부터 은행은 크게 늘어난 소득을 그대로 인정하지 않고 2~3년 평균으로 봐요(금융감독원 예고안). 위에 2026년 소득을 넣었다면 한 해 전은 2025년, 두 해 전은 2024년이에요.</p>
+      <div class="pf-grid">
+      ${pfMoney('incomePrev', '본인, 한 해 전 연소득', p.incomePrev)}
+      ${pfMoney('incomePrev2', '본인, 두 해 전 연소득', p.incomePrev2)}
+      ${pfMoney('spousePrev', '배우자, 한 해 전 연소득', p.spousePrev, '배우자 소득을 합산할 때만 써요.')}
+      ${pfMoney('spousePrev2', '배우자, 두 해 전 연소득', p.spousePrev2)}
+    </div></details>${pfCheck('joint', '대출 심사에 배우자 소득 합산', p.joint, '배우자의 소득과 대출을 함께 봐요. 합산하려면 배우자의 대출도 기존 대출에 넣어 주세요. 배우자가 갚는 대출이 많으면 빌릴 수 있는 돈이 오히려 줄 수도 있어요.')}</section>
     <section class="pf-sec"><div class="row"><h3>지금 갚고 있는 대출</h3><span class="spacer"></span>${rows.length < Pf.LOANS_MAX ? '<button type="button" class="btn" id="pfAddLoan">대출 추가</button>' : ''}</div>
       ${rows.length ? rows.map(loanRow).join('') : '<p class="muted" style="margin:0">없으면 비워 두세요.</p>'}</section>
     <section class="pf-sec"><h3>주택·가구</h3><div class="pf-grid">
@@ -4102,13 +4109,23 @@ async function viewProfile([preCode, prePrice, preArea, preJeonse, preN, preDate
     </div></section>`;
   const summaryHtml = () => {
     const s = Pf.summary(p);
+    const inc = Ln.dsrIncome(p);
+    const averaged = !!inc?.active && inc.changed;
+    const I = Ln.RULES.incomeReview;
+    // 매매가를 넣지 않아도 보이게 계산 결과가 아니라 요약에 둔다
+    const incNotes = !inc ? [] : [
+      inc.noPrev && `${inc.people.filter((x) => x.noPrev).map((x) => x.who).join('·')} 소득이 한 해 사이 ${I.avg2}% 넘게 늘었다면 아래 소득 칸에 지난 소득도 넣어 주세요. ${fmtDate(I.from)}부터 은행이 인정하는 소득이 줄어 덜 빌릴 수 있어요${I.confirmed ? '' : '(금융감독원 예고안)'}.`,
+      inc.need && `${inc.people.filter((x) => x.need).map((x) => x.who).join('·')} 소득이 ${I.avg3}% 넘게 늘어 두 해 전 소득도 필요해요. ${fmtDate(I.from)}부터의 소득은 2년 평균으로 봤고, 두 해 전 소득에 따라 더 줄 수 있어요.`,
+      inc.gap && '소득이 없던 해는 평균에 넣지 않았어요. 휴직·복직이나 새로 취업한 경우는 은행에서 확인해야 해요.',
+    ].filter(Boolean).map((text) => ({ level: 'info', text }));
+    const notes = [...s.notes, ...incNotes];
     const kpi = (label, value, hint = '') => `<div class="kpi"><div class="label">${label}</div><div class="value">${value}</div>${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
     return `<div class="kpis">
       ${kpi('쓸 수 있는 돈', s.funds == null ? '–' : fmtEok(s.funds), '현금 + 돌려받을 보증금')}
-      ${kpi('대출 심사에 쓰는 연소득', s.income == null ? '–' : fmtEok(s.income), p.joint ? '배우자 합산' : '본인')}
-      ${kpi('지금 갚고 있는 대출', s.debt ? fmtEok(s.debt) : s.debtYear ? '잔액 미입력' : '없음', s.debtYear ? `1년에 ${fmtEok(s.debtYear)} 갚아요${s.debtRatio == null ? '' : ` · 소득의 ${fmtPct(s.debtRatio, 0)}`}` : '')}
+      ${kpi('대출 심사에 쓰는 연소득', inc == null ? '–' : fmtEok(Math.round(inc.now)), `${p.joint ? '배우자 합산' : '본인'}${averaged ? ` · 크게 늘어 ${inc.people.filter((x) => x.years > 1).map((x) => `${p.joint ? `${x.who} ` : ''}${x.years}년 평균`).join(', ')}으로 인정` : ''}`)}
+      ${kpi('지금 갚고 있는 대출', s.debt ? fmtEok(s.debt) : s.debtYear ? '잔액 미입력' : '없음', s.debtYear ? `1년에 ${fmtEok(s.debtYear)} 갚아요${s.debtRatio == null ? '' : ` · 넣은 연소득의 ${fmtPct(s.debtRatio, 0)}`}` : '')}
     </div>
-    ${s.notes.length ? `<ul class="pf-notes">${s.notes.map((n) => `<li class="${n.level}">${esc(n.text)}</li>`).join('')}</ul>` : ''}
+    ${notes.length ? `<ul class="pf-notes">${notes.map((n) => `<li class="${n.level}">${esc(n.text)}</li>`).join('')}</ul>` : ''}
     ${p.updated ? `<p class="muted pf-fine">마지막 저장 ${fmtLocalTime(p.updated)}</p>` : ''}`;
   };
   // 계산에 꼭 필요한 값이 비어 있으면 입력 칸을 펼쳐 두고, 다 넣었으면 접어 계산이 바로 보이게 한다
@@ -4324,6 +4341,18 @@ function profileCalc(Ln, Pf, getProfile) {
     return '여기서 보는 조건은 모두 맞아요.';
   }
 
+  // 크게 늘어난 소득을 평균으로 보는 새 DSR 소득 산정 (2027-01-25부터) 안내
+  function incomeNotes(r) {
+    const inc = r.dsrIncome, I = Ln.RULES.incomeReview;
+    if (!inc) return [];
+    const draft = I.confirmed ? '' : ' 금융감독원이 예고한 안이라 확정되면서 달라질 수 있어요.';
+    const from = fmtDate(I.from);
+    return [
+      inc.changed && !inc.active && `${from}부터 신청하면 소득을 ${fmtWon(Math.round(inc.next))}만 인정받아 ${r.nextLoan < r.loan ? `빌릴 수 있는 돈이 ${fmtWon(r.loan)}에서 ${fmtWon(r.nextLoan)}으로 줄 수 있어요` : '소득 기준 한도가 줄지만, 이 집은 다른 기준이 더 낮아 빌릴 수 있는 돈은 그대로예요'}. 그 전날까지 대출 신청이 접수됐거나 매매계약을 맺고 계약금을 냈다면 지금 기준을 써요.${draft}`,
+      inc.changed && inc.active && `크게 늘어난 소득은 평균으로 계산했어요. ${from} 전에 대출 신청이 접수됐거나 매매계약을 맺고 계약금을 냈다면 예전 기준을 써서 더 빌릴 수도 있어요.${draft}`,
+    ].filter(Boolean);
+  }
+
   function result() {
     const s = Pf.summary(getProfile());
     if (s.empty) return '<p class="muted">위 ‘내 상황’에 가진 돈·소득·주택 수를 넣으면 계산해요.</p>';
@@ -4345,6 +4374,7 @@ function profileCalc(Ln, Pf, getProfile) {
       r.loan > 0 && `<b>대출을 받으면 ${R.moveInMonths}개월 안에 이사하고 전입신고해야 해요.</b> 수도권·규제지역 주택담보대출의 원칙이고 생애최초 여부와 관계없어요.${r.landPermit ? ' 위의 허가 조건과는 별도예요.' : ''}`,
     ].filter(Boolean);
     const notes = [
+      ...incomeNotes(r),
       r.incomeMissing && '소득이 없어 소득 기준(DSR)을 빼고 계산했어요. 실제로는 더 적게 빌릴 수 있어요.',
       input.repay === 'principal' && '소득 기준(DSR)은 원리금균등으로 계산했어요. 원금균등을 고르면 은행이 계산한 한도가 조금 다를 수 있어요.',
       s.debtYear > 0 && '기존 대출은 입력한 월 상환액으로 셌어요. 은행은 신용대출 등을 정해진 만기로 다시 계산해 더 크게 볼 수 있어요.',
@@ -4371,7 +4401,7 @@ function profileCalc(Ln, Pf, getProfile) {
       <div class="pf-tables"><table><thead><tr><th class="l">기준</th><th>빌릴 수 있는 금액</th></tr></thead><tbody>
           ${lim('ltv', '집값 기준 (LTV)', r.limits.ltv, `집값의 ${pct(r.ltvRate)}까지 빌릴 수 있어요. ${getProfile().firstTime ? '생애최초 구입' : r.regulated ? '규제지역 무주택자' : '규제지역이 아닌 수도권의 무주택자'} 비율이에요.`)}
           ${lim('cap', '정부 규제 한도', r.limits.cap, '수도권·규제지역은 집값에 따라 상한이 있어요. 15억 이하 6억, 25억 이하 4억, 그보다 비싸면 2억이에요.')}
-          ${lim('dsr', '소득 기준 (DSR)', r.limits.dsr, r.incomeMissing ? '소득을 넣어 주세요.' : `1년에 갚는 돈이 소득의 ${pct(R.dsr)}를 넘으면 안 돼요. ${s.debtYear ? '지금 갚는 대출을 빼면 ' : ''}새 대출로 1년에 ${fmtWon(r.dsrRoom)}까지 갚을 수 있어요.${r.stressAdd ? ` 금리가 오를 때를 대비해 실제 금리 ${rate()}%에 ${r.stressAdd.toFixed(1)}%p를 더해(스트레스 금리) ${r.term}년으로 계산해요.` : ` 금리 ${rate()}%, ${r.term}년으로 계산해요.`}`)}
+          ${lim('dsr', '소득 기준 (DSR)', r.limits.dsr, r.incomeMissing ? '소득을 넣어 주세요.' : `1년에 갚는 돈이 소득의 ${pct(R.dsr)}를 넘으면 안 돼요. ${r.dsrIncome.active && r.dsrIncome.changed ? `소득이 크게 늘어 넣은 ${fmtWon(r.dsrIncome.typed)} 대신 평균으로 ${fmtWon(Math.round(r.dsrIncome.now))}만 인정한다고 봤어요. ` : ''}${s.debtYear ? '지금 갚는 대출을 빼면 ' : ''}새 대출로 1년에 ${fmtWon(r.dsrRoom)}까지 갚을 수 있어요.${r.stressAdd ? ` 금리가 오를 때를 대비해 실제 금리 ${rate()}%에 ${r.stressAdd.toFixed(1)}%p를 더해(스트레스 금리) ${r.term}년으로 계산해요.` : ` 금리 ${rate()}%, ${r.term}년으로 계산해요.`}`)}
         </tbody></table></div>
       <h3 class="pf-sub">내 돈 ${fmtWon(r.need)}은 어디에 쓰나요?</h3>
       <div class="pf-tables"><table><thead><tr><th class="l">항목</th><th>금액</th></tr></thead><tbody>
@@ -4512,12 +4542,17 @@ function budgetContext(macro) {
   const canCalc = s.supported && s.funds != null;
   const optsFor = (code, over85) => ({ code, over85, rate, other: saved.other, repay: saved.repay === 'principal' ? 'principal' : 'level' });
   const maxMemo = new Map();
+  const inc = Ln.dsrIncome(s.profile);
+  // 소득 때문에 가능가가 실제보다 클 수 있을 때 붙이는 말
+  const incomeNote = !inc ? '연소득이 없어 DSR 한도를 빼고 계산했어요. 실제 대출은 더 적을 수 있어요.'
+    : inc.active && inc.need ? '두 해 전 소득이 없어 소득을 2년 평균으로 계산했어요. 실제 대출은 더 적을 수 있어요.'
+      : inc.active && inc.gap ? '소득이 없던 해를 평균에서 빼고 계산했어요. 실제 대출은 더 적을 수 있어요.' : '';
   const myMax = (code, over85) => {
-    const k = `${code}|${over85}`;
+    const k = `${code}|${over85}|${Ln.kstToday()}`; // 자정을 넘기면 소득 산정·정책 기준이 바뀔 수 있다
     if (!maxMemo.has(k)) maxMemo.set(k, canCalc ? Ln.maxBudget(s, optsFor(code, over85)) : null);
     return maxMemo.get(k);
   };
-  return { s, rate, rateFrom, canCalc, optsFor, myMax };
+  return { s, rate, rateFrom, canCalc, optsFor, myMax, incomeNote };
 }
 
 async function viewFind(id) {
@@ -4529,7 +4564,7 @@ async function viewFind(id) {
   const input = findStore.get();
   const open = (state.findOpen ||= new Set()); // 펼친 지역 (이번 방문에서만)
   const full = new Set(); // 단지를 모두 펼친 지역
-  const { s, rate, rateFrom, canCalc, optsFor, myMax } = budgetContext(macro);
+  const { s, rate, rateFrom, canCalc, optsFor, myMax, incomeNote } = budgetContext(macro);
   const limit = (code, over85) => input.budget ?? myMax(code, over85) ?? 0;
   let badBudget = false; // 예산 칸에 숫자가 아닌 값이 있음 → 내 조건 값으로 슬쩍 바꿔 찾지 않는다
   const isPart = (date) => date.slice(0, 7).replace('-', '') === data.partial;
@@ -4562,7 +4597,7 @@ async function viewFind(id) {
     const manual = input.budget ? `<div class="kpi"><div class="label">직접 넣은 예산 · 이 값으로 찾는 중</div><div class="value num">${fmtEok(input.budget)}</div><div class="hint">지역·면적과 관계없이 같은 가격을 써요</div></div>` : '';
     return `${canCalc || manual ? `<div class="kpis find-kpis">${manual}${canCalc ? limitCards() : ''}</div>` : ''}
       ${why ? `<p class="find-need">${why} <a href="#/me">내 조건 넣기 →</a>${input.budget ? '' : ' 또는 위에 예산을 직접 넣어 주세요.'}</p>` : ''}
-      ${canCalc && s.income == null ? '<p class="find-need">연소득이 없어 DSR 한도를 빼고 계산했어요. 실제 대출은 더 적을 수 있어요. <a href="#/me">내 조건 넣기 →</a></p>' : ''}
+      ${canCalc && incomeNote ? `<p class="find-need">${incomeNote} <a href="#/me">내 조건 넣기 →</a></p>` : ''}
       ${canCalc ? `<p class="muted pf-fine">1천만 원 단위로 필요 현금(매매가 − 대출 + 세금·비용)이 내 자금 ${fmtEok(s.funds)} 이하인 가장 높은 가격이에요. 대출 금리 ${rate}% (${rateFrom}). 참고값이며 실제 한도·금리는 금융기관 심사로 정해져요. 규칙 기준일 ${fmtDate(Ln.RULES.asOf)} · <a href="#/me">자세한 계산은 내 조건</a></p>` : ''}`;
   }
 
@@ -4760,7 +4795,7 @@ async function viewScore(id) {
   destroyCharts();
   const cond = findStore.get(); // 면적대·지역·예산은 단지 찾기와 같은 조건을 쓴다
   const ui = (state.scoreUi ||= { tab: 'region', region: '', only: true });
-  const { s, canCalc, myMax } = budgetContext(macro);
+  const { s, canCalc, myMax, incomeNote } = budgetContext(macro);
   const hasBudget = !!cond.budget || canCalc;
   const limit = (code, over85) => cond.budget ?? myMax(code, over85) ?? 0;
   const word = cond.budget ? '예산' : '가능가';
@@ -4924,7 +4959,7 @@ async function viewScore(id) {
         <label class="pf-field"><span>지역</span><select name="scope">${opt('all', '서울 + 경기', cond.scope)}${opt('서울', '서울', cond.scope)}${opt('경기', '경기', cond.scope)}</select></label>
       </form>
       <p class="find-need">${cond.budget ? `단지 찾기에 직접 넣은 예산 ${fmtEok(cond.budget)}으로 계산해요. <a href="#/find">바꾸기 →</a>`
-        : canCalc ? `<a href="#/me">내 조건</a>으로 계산한 최대 매수 가능가를 써요. 지역 규제와 면적에 따라 달라요. <a href="#/find">가능가 보기 →</a>${s.income == null ? ' 연소득이 없어 DSR 한도를 빼고 계산했어요.' : ''}`
+        : canCalc ? `<a href="#/me">내 조건</a>으로 계산한 최대 매수 가능가를 써요. 지역 규제와 면적에 따라 달라요. <a href="#/find">가능가 보기 →</a>${incomeNote ? ` ${incomeNote}` : ''}`
           : '내 예산 적합도는 아직 빠져 있어요. <a href="#/me">내 조건 넣기 →</a> 또는 <a href="#/find">예산 직접 넣기 →</a>'}</p>
     </section>
     <div class="row score-bar"><div class="seg" id="scoreTab"><button type="button" data-t="region">지역 순위</button><button type="button" data-t="apt">단지 순위</button></div>
@@ -5148,7 +5183,7 @@ async function viewCompare(parts, id) {
   if (isStale(id)) return;
   destroyCharts();
   const coords = Object.fromEntries(codes.map((c, i) => [c, coordList[i]]));
-  const { s, rate, rateFrom, canCalc, optsFor, myMax } = budgetContext(macro);
+  const { s, rate, rateFrom, canCalc, optsFor, myMax, incomeNote } = budgetContext(macro);
   // 점수의 예산은 내 점수 화면과 같은 기준: 단지 찾기에 직접 넣은 예산이 있으면 그 값
   const budget = findStore.get().budget;
   const hasBudget = !!budget || canCalc;
@@ -5227,7 +5262,7 @@ async function viewCompare(parts, id) {
   const full = cur.items.length >= Cp.MAX;
   const why = s.empty || (!s.supported && s.profile.homes == null) ? '필요 현금·대출·월 부담은 내 조건에 자금·소득·주택 수를 넣으면 계산해요.'
     : !s.supported ? '필요 현금·대출·월 부담은 무주택 실거주 매수만 계산해요. 내 조건의 주택 수와 실거주 목적을 확인해 주세요.'
-      : s.funds == null ? '내 조건에 쓸 수 있는 자금을 넣으면 남는 돈과 부족한 돈을 함께 보여 줘요.' : s.income == null ? '연소득이 없어 DSR 한도를 빼고 계산했어요. 실제 대출은 더 적을 수 있어요.' : '';
+      : s.funds == null ? '내 조건에 쓸 수 있는 자금을 넣으면 남는 돈과 부족한 돈을 함께 보여 줘요.' : incomeNote;
   const openMemos = (state.cmpMemoOpen ||= new Set()); // 펼친 메모 (이번 방문에서만)
   const others = memos.filter((m) => !inCur(m.code, m.key));
 
