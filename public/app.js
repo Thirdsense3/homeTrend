@@ -5358,7 +5358,7 @@ function memoStatus(id) {
   return `${when}암호화해서 다른 기기와 맞춰요.`;
 }
 // fold: 적은 메모가 없으면 모바일에서 입력칸을 접어 둔다 (style.css의 .memo.fold). PC에서는 늘 펼쳐 보인다
-const memoCard = (code, key, title = '임장 메모', fold = false) => { const id = memoId(code, key); return `<section class="card memo ${fold && window.Memo.isEmpty(memoStore.get(id)) ? 'fold' : ''}" data-memo="${esc(id)}"><h2>${title}</h2><div class="memo-start"><span class="muted">집을 보고 온 느낌을 적어 둘 수 있어요.</span><button type="button" class="btn" data-memo-start>메모 쓰기</button></div><div class="memo-body">${memoBody(id)}</div></section>`; };
+const memoCard = (code, key, title = '임장 메모', fold = false) => { const id = memoId(code, key); return `<section class="card memo ${fold && window.Memo.isEmpty(memoStore.get(id)) ? 'fold' : ''}" data-memo="${esc(id)}"><h2>${title}</h2><div class="memo-start"><span class="muted">집을 보고 느낀 점을 남겨요.</span><button type="button" class="btn" data-memo-start>메모 쓰기</button></div><div class="memo-body">${memoBody(id)}</div></section>`; };
 function readMemo(el) {
   return window.Memo.normalize({
     note: el.querySelector('.memo-note').value,
