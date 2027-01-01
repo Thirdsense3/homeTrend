@@ -62,19 +62,16 @@ test('필요한 내 돈·빌릴 돈·이자', () => {
   assert.equal(r.plan.loan, 0); assert.equal(r.plan.interest, 0);
   r = J.evaluate(sum({ cash: null }), { deposit: 40000, rate: 4 });
   assert.equal(r.plan.left, null); assert.equal(r.plan.loan, 32000);
-  r = J.evaluate(sum(), { deposit: 80000, rate: 4 });
-  assert.equal(r.plan, null); assert.equal(r.need, 60320);
 });
 
 test('들어갈 수 있는 가장 비싼 전세: 100만 원 더 비싸면 모자란다', () => {
   for (const raw of [{ cash: 5000 }, { cash: 12000, income: 3000 }, { cash: 25000 }]) {
     const s = sum(raw), o = { rate: 4 };
     const top = J.maxDeposit(s, o);
-    assert.equal(top.capped, false);
     assert.ok(J.evaluate(s, { ...o, deposit: top.deposit }).plan.left >= 0);
     assert.ok(J.evaluate(s, { ...o, deposit: top.deposit + 100 }).plan.left < 0);
   }
-  assert.deepEqual(J.maxDeposit(sum({ cash: 40000 }), { rate: 4 }), { deposit: 70000, capped: true });
+  assert.equal(J.maxDeposit(sum({ cash: 40000 }), { rate: 4 }).deposit, 89600); // 5억 + 4억 − 수수료 358.4만
   assert.equal(J.maxDeposit(sum({ cash: null }), { rate: 4 }), null);
   assert.equal(J.maxDeposit(sum({ cash: 0 }), { rate: 4 }).deposit, 0);
 });
@@ -170,4 +167,86 @@ test('신혼부부전용: 배우자만 5천만 이하면 배우자가 신청해�
 test('만원 미만이 모자라도 모자란 것으로 본다', () => {
   const r = J.evaluate(sum({ cash: 6110, income: 5000 }), { deposit: 30100, rate: 4 });
   assert.equal(r.plan.own, 6111); assert.equal(r.plan.left, -1);
+});
+
+test('서울보증보험 보증 대출: 7억 초과도 80%·5억·본인 소득 40% 중 작은 금액', () => {
+  const at = (raw, deposit, rate = 4) => J.evaluate(sum(raw), { deposit, rate }).bank;
+  let b = at({}, 120000);
+  assert.equal(b.id, 'sgi'); assert.equal(b.loan, 50000); assert.equal(b.binding, 'cap');
+  b = at({ income: 4000 }, 120000); // 1,600만 ÷ 4%
+  assert.equal(b.loan, 40000); assert.equal(b.binding, 'interest');
+  assert.equal(at({ joint: true, married: true, income: 4000, spouseIncome: 4000 }, 120000).loan, 40000); // 배우자 소득은 더하지 않는다
+  assert.equal(at({ income: null }, 120000).incomeMissing, true);
+  const r = J.evaluate(sum({ cash: 30000 }), { deposit: 120000, rate: 4 }).plan;
+  assert.equal(r.own, 70600); assert.equal(r.left, -40600);
+});
+
+test('7억 이하: 주택도시보증공사로 충분하면 그것을, 모자라면 더 많이 빌릴 수 있는 쪽을 쓴다', () => {
+  const id = (raw, deposit) => J.evaluate(sum(raw), { deposit, rate: 4 }).bank.id;
+  assert.equal(id({ cash: 30260 }, 65000), 'bank');
+  assert.equal(id({ cash: 20000 }, 65000), 'sgi');
+  assert.equal(id({ cash: 1000 }, 40000), 'bank'); // 한도가 같다
+  assert.equal(id({ cash: 20000, income: 3000 }, 65000), 'bank');
+});
+
+test('보증금을 월세로: 기준금리 + 2%p(10%까지), 낮춘 보증금에서 가진 돈이 맞는다', () => {
+  assert.equal(J.rentRate(3.25), 5.25); assert.equal(J.rentRate(9), 10); assert.equal(J.rentRate(null), null);
+  const s = sum({ cash: 30000 });
+  const h = J.halfRent(s, { deposit: 120000, rate: 4, conv: 5.25 });
+  assert.equal(h.deposit, 79400); assert.equal(h.cut, 40600); near(h.rent, (40600 * 0.0525) / 12);
+  near(h.monthly, h.rent + (50000 * 0.04) / 12);
+  assert.equal(J.halfRent(sum({ cash: 0 }), { deposit: 120000, rate: 4, conv: 5.25 }), null);
+  // 7억 넘는 집은 보증금을 7억 아래로 낮춰도 HUG 보증을 쓰지 않는다
+  assert.equal(J.halfRent(sum({ cash: 5000 }), { deposit: 80000, rate: 4, conv: 5.25 }).bank.id, 'sgi');
+});
+
+test('신용대출: 연소득까지, 이자만큼 전세대출 소득 기준이 준다', () => {
+  const o = { deposit: 120000, rate: 4 };
+  let c = J.withCredit(sum({ cash: 30000, income: 10000 }), o);
+  assert.equal(c.credit, 10000); assert.equal(c.left, -30600);
+  c = J.withCredit(sum({ cash: 30000, income: 10000, loans: [{ kind: 'credit', balance: 7000, rate: 5 }] }), o);
+  assert.equal(c.room, 3000); assert.equal(c.credit, 3000);
+  assert.equal(J.withCredit(sum({ cash: 30000, income: 4000 }), o).credit, 0); // 소득 기준에 걸려 있으면 늘지 않는다
+  c = J.withCredit(sum({ cash: 69000, income: 10000 }), o); // 1,600만만 모자란다
+  assert.equal(c.credit, 1600); assert.equal(c.left, 0);
+  assert.equal(J.withCredit(sum({ cash: 30000, income: null }), o), null);
+});
+
+test('모자란 돈 마련 방법: 모자랄 때만, 신용대출 뒤 남은 돈은 월세로', () => {
+  const o = { deposit: 120000, rate: 4, base: 3.25 };
+  assert.equal(J.ways(sum({ cash: 80000 }), o), null);
+  assert.equal(J.ways(sum({ cash: null }), o), null);
+  const w = J.ways(sum({ cash: 30000, income: 10000 }), o);
+  assert.equal(w.short, 40600); assert.equal(w.both.cut, 30600);
+  near(w.both.monthly, (30600 * 0.0525) / 12 + (50000 * 0.04) / 12 + 50);
+  assert.equal(J.ways(sum({ cash: 30000 }), { ...o, base: null }).rent, null);
+});
+
+test('가족에게 무이자로 빌려도 증여로 보지 않는 금액: 4.6% 이자가 1천만 미만', () => {
+  const v = J.familyLoan();
+  assert.ok(v * 0.046 < 1000 && (v + 1) * 0.046 >= 1000);
+});
+
+test('신용대출 금액은 만원 단위로 정확하다: 모두 넣어 본 결과와 같다', () => {
+  let c = J.withCredit(sum({ cash: 30300, income: 5003 }), { deposit: 80000, rate: 4 }); // 20만 원만 모자란다
+  assert.equal(c.credit, 20); assert.equal(c.left, 0);
+  for (const [cash, income, deposit, rate, loans] of [[30300, 5003, 80000, 4], [30000, 5200, 120000, 4], [33000, 4000, 80000, 8], [20000, 4500, 65000, 7.5], [9000, 3000, 45000, 3, [{ kind: 'credit', balance: 500, rate: 7 }]], [37000, 5003, 88000, 7]]) {
+    const s = sum({ cash, income, loans }), o = { deposit, rate };
+    c = J.withCredit(s, o);
+    let best = { credit: 0, left: J.evaluate(s, o).plan.left };
+    for (let x = 1; x <= c.room && best.left < 0; x++) {
+      const left = J.evaluate({ ...s, funds: s.funds + x }, { ...o, extraInterest: x * 0.06 }).plan.left;
+      if (left > best.left) best = { credit: x, left };
+    }
+    // 반올림 때문에 충분하지 않을 때의 최댓값은 1만 원까지 다를 수 있다
+    if (best.left >= 0) assert.equal(c.credit, best.credit); else assert.ok(best.left - c.left <= 1, `${best.left} ${c.left}`);
+  }
+});
+
+test('모르는 값을 확정해 말하지 않는다: 신용대출 잔액, 본인 소득', () => {
+  const c = J.withCredit(sum({ cash: 30000, income: 10000, loans: [{ kind: 'credit', monthly: 30 }] }), { deposit: 80000, rate: 4 });
+  assert.equal(c.unknown, true); assert.equal(c.credit, 0);
+  const s = sum({ married: true, joint: true, income: null, spouseIncome: 2000, cash: 30000 });
+  assert.equal(J.evaluate(s, { deposit: 40000, rate: 4 }).incomeMissing, false); // 주택도시보증공사는 합산 소득으로 본다
+  assert.equal(J.maxDeposit(s, { rate: 4 }).incomeMissing, true); // 서울보증보험은 본인 소득이 필요하다
 });
