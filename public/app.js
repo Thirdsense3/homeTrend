@@ -4637,7 +4637,7 @@ function jeonseCalc(Jn, Pf, getProfile) {
     const B = Jn.RULES.bank, G = Jn.RULES.sgi, b = r.bank, P = r.plan, sgi = b.id === 'sgi';
     const D = fmtWon(r.deposit);
     const top = Jn.maxDeposit(s, opts);
-    const caveat = `${r.incomeMissing ? ' 다만 소득을 넣지 않아 실제로는 덜 빌릴 수 있어요.' : ''}${sgi ? ` ${r.deposit > B.maxDeposit ? `보증금이 ${fmtWon(B.maxDeposit)}을 넘어 주택도시보증공사 보증은 쓸 수 없어서, ` : '주택도시보증공사 보증보다 많이 빌릴 수 있는 '}서울보증보험 보증 대출(KB국민은행 기준)로 계산했어요.` : ''}`;
+    const caveat = `${r.incomeMissing ? ` 다만 ${sgi ? '본인 ' : ''}소득을 넣지 않아 실제로는 덜 빌릴 수 있어요.` : ''}${sgi ? ` ${r.deposit > B.maxDeposit ? `보증금이 ${fmtWon(B.maxDeposit)}을 넘어 주택도시보증공사 보증은 쓸 수 없어서, ` : '주택도시보증공사 보증보다 많이 빌릴 수 있는 '}서울보증보험 보증 대출(KB국민은행 기준)로 계산했어요.` : ''}`;
     const left = P.left;
     const own = fmtWon(P.own);
     const answer = left == null ? `보증금 ${D} 전세에 들어가려면 대출을 최대한(${fmtWon(P.limit)}) 받아도 내 돈 <b>${own}</b>이 있어야 하고, 그때 한 달 이자는 <b>${fmtWon(Math.round(P.maxInterest))}</b>이에요. 위 ‘내 상황’에 가진 돈을 넣으면 충분한지 알려 드려요.`
@@ -4654,11 +4654,11 @@ function jeonseCalc(Jn, Pf, getProfile) {
     const S = B.special, O = r.other;
     const who = sgi ? '' : b.who ? ` ${b.who} 우대를 적용했어요.` : ` 신혼부부(연소득 ${fmtWon(S.newlywed)} 이하)와 만 19~34세 청년가구(${fmtWon(S.youth)} 이하)는 90%예요.`;
     const limits = `<h3 class="pf-sub">왜 ${fmtWon(P.limit)}까지만 빌릴 수 있나요?</h3>
-      <p class="muted pf-lead">${r.incomeMissing ? '소득을 넣지 않아 아래 두 가지 중 더 작은 금액으로 봤어요.' : '아래 세 가지 중 가장 작은 금액까지 빌릴 수 있어요.'} ${sgi ? `서울보증보험 보증을 쓰는 KB국민은행 대출의 기준이고, 은행마다 다를 수 있어요.` : '주택도시보증공사 전세안심보증의 기준이에요.'}</p>
+      <p class="muted pf-lead">${r.incomeMissing ? '소득 기준을 알 수 없어 아래 두 가지 중 더 작은 금액으로 봤어요.' : '아래 세 가지 중 가장 작은 금액까지 빌릴 수 있어요.'} ${sgi ? `서울보증보험 보증을 쓰는 KB국민은행 대출의 기준이고, 은행마다 다를 수 있어요.` : '주택도시보증공사 전세안심보증의 기준이에요.'}</p>
       <div class="pf-tables"><table><thead><tr><th class="l">기준</th><th>빌릴 수 있는 금액</th></tr></thead><tbody>
         ${lim('ratio', '보증금 기준', b.limits.ratio, `보증금의 ${b.ratio * 100}%까지예요.${who}`)}
         ${lim('cap', '상품 최대 한도', b.limits.cap, sgi ? `최대 ${fmtWon(b.limits.cap)}까지예요. 신용점수에 따라 더 낮을 수 있어요.` : `수도권은 ${fmtWon(b.limits.cap)}까지예요.${b.who ? '' : ` 신혼부부·청년가구 우대는 ${fmtWon(S.cap)}이에요.`}`)}
-        ${lim('interest', '소득 기준', b.limits.interest, r.incomeMissing ? '소득을 넣어 주세요.' : `1년 이자를 ${sgi ? '신청하는 본인 소득' : '소득'}의 ${B.interestShare * 100}%까지로 봤어요. ${b.debt.year ? `지금 갚는 대출 이자 ${fmtWon(Math.round(b.debt.year))}을 빼면 ` : ''}새 전세대출 이자로 1년에 ${fmtWon(Math.round(b.room))}까지 낼 수 있어요.${sgi ? `${p.spouseIncome > 0 ? ' 배우자 소득은 더할 수 없어요.' : ''} 상품 안내에는 ‘소득대비 금융비용부담율 40% 이내’라고만 적혀 있어, 1년 이자로 어림한 금액이에요.` : ''}`)}
+        ${lim('interest', '소득 기준', b.limits.interest, r.incomeMissing ? `${sgi ? '본인 ' : ''}소득을 넣어 주세요.` : `1년 이자를 ${sgi ? '신청하는 본인 소득' : '소득'}의 ${B.interestShare * 100}%까지로 봤어요. ${b.debt.year ? `지금 갚는 대출 이자 ${fmtWon(Math.round(b.debt.year))}을 빼면 ` : ''}새 전세대출 이자로 1년에 ${fmtWon(Math.round(b.room))}까지 낼 수 있어요.${sgi ? `${p.spouseIncome > 0 ? ' 배우자 소득은 더할 수 없어요.' : ''} 상품 안내에는 ‘소득대비 금융비용부담율 40% 이내’라고만 적혀 있어, 1년 이자로 어림한 금액이에요.` : ''}`)}
       </tbody></table></div>
       ${sgi ? `<p class="muted pf-fine">이 대출은 집에 먼저 잡힌 빚과 전세대출을 더한 금액이 집 시세의 80%를 넘으면 받을 수 없거나 줄어요. 공시 금리가 연 ${G.rateRef.from}%부터(${fmtDate(G.rateRef.date)}, 신용 3등급 기준)라 이자가 여기 나온 것보다 클 수 있어요.</p>` : ''}
       ${O.loan != null && O.loan !== b.loan ? `<p class="muted pf-fine">${O.id === 'sgi' ? '서울보증보험 보증 대출(KB국민은행 기준)' : '주택도시보증공사 전세안심보증'}로는 ${fmtWon(O.loan)}까지예요.${O.incomeMissing ? ' 본인 소득을 넣지 않아 소득 기준은 빠졌어요.' : ''}</p>` : ''}`;
