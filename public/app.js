@@ -4568,7 +4568,8 @@ function jeonseCalc(Jn, Pf, getProfile) {
     const rentBody = w.conv == null ? '<p>한국은행 기준금리를 불러오지 못해 월세를 계산하지 못했어요.</p>'
       : !h ? '<p>가진 돈이 적어 보증금을 낮춰도 계산이 맞지 않아요.</p>'
         : `<p>보증금을 <b>${fmtWon(h.deposit)}</b>으로 낮추고 월세를 <b>${won(h.rent)}</b>쯤 내면 지금 가진 돈으로 맞아요.</p><p>대출 이자까지 한 달에 <b>${won(h.monthly)}</b>${share(h.monthly)}이에요.</p>`;
-    const creditBody = !c ? '<p>신용대출은 연소득 안에서만 받을 수 있어요. ‘내 상황’에 연소득을 넣으면 계산해요.</p>'
+    const creditBody = !c ? '<p>신용대출은 연소득 안에서만 받을 수 있어요. ‘내 상황’에 본인 연소득을 넣으면 계산해요.</p>'
+      : c.unknown ? '<p>지금 쓰는 신용대출의 잔액이 비어 있어 얼마나 더 받을 수 있는지 알 수 없어요. ‘내 상황’에 잔액을 넣어 주세요.</p>'
       : !c.room ? '<p>지금 쓰는 신용대출이 연소득만큼 있어 더 받기 어려워요.</p>'
         : !c.credit ? '<p>신용대출을 더 받아도 그 이자만큼 전세대출이 줄어서, 마련할 수 있는 돈이 늘지 않아요.</p>'
           : `<p>신용대출 <b>${fmtWon(c.credit)}</b>을 더 받으면 ${c.left >= 0 ? '모자란 돈이 채워져요.' : `<b class="up">${fmtWon(-c.left)}</b>이 남아요.`} 금리를 연 ${cr}%로 잡으면 전세대출 이자까지 한 달에 <b>${won(c.monthly)}</b>${share(c.monthly)}이에요.</p>
@@ -4590,7 +4591,7 @@ function jeonseCalc(Jn, Pf, getProfile) {
     `빌릴 때 이자를 내지 않으면, 연 ${F.loanRate}%로 계산한 이자가 1년에 ${fmtWon(F.loanGain)} 이상일 때 그 이자를 증여로 봐요. 무이자라면 ${fmtWon(Jn.familyLoan())}까지가 그 아래예요.`,
     '빌린 돈으로 인정받으려면 차용증을 쓰고 계좌로 갚은 기록을 남겨야 해요. 갚을 수 없는 금액이면 빌린 돈도 증여로 볼 수 있어요.',
   ])}
-        ${card('보증금이 더 낮은 집 보기', top?.deposit > 0 ? `<p>가진 돈과 은행 전세대출만으로 들어갈 수 있는 가장 비싼 전세는 보증금 <b>${fmtWon(top.deposit)}</b> 정도예요.</p>` : '<p>지금 가진 돈으로는 중개 수수료와 보증금의 내 몫을 내기 어려워요.</p>', 'lower', [
+        ${card('보증금이 더 낮은 집 보기', top?.deposit > 0 ? `<p>가진 돈과 은행 전세대출만으로 들어갈 수 있는 가장 비싼 전세는 보증금 <b>${fmtWon(top.deposit)}</b> 정도예요.${top.incomeMissing ? ' 본인 소득을 넣지 않아 소득 기준은 빠졌어요.' : ''}</p>` : '<p>지금 가진 돈으로는 중개 수수료와 보증금의 내 몫을 내기 어려워요.</p>', 'lower', [
     '단지 화면에서 전세 보기로 바꾸면 평형별 최근 전세 계약을 볼 수 있어요.',
     `보증금이 ${fmtWon(Jn.RULES.bank.maxDeposit)} 이하면 보증금 반환보증이 함께 들어 있는 주택도시보증공사 대출도 쓸 수 있어요.`,
   ])}
@@ -4657,19 +4658,20 @@ function jeonseCalc(Jn, Pf, getProfile) {
       <div class="pf-tables"><table><thead><tr><th class="l">기준</th><th>빌릴 수 있는 금액</th></tr></thead><tbody>
         ${lim('ratio', '보증금 기준', b.limits.ratio, `보증금의 ${b.ratio * 100}%까지예요.${who}`)}
         ${lim('cap', '상품 최대 한도', b.limits.cap, sgi ? `최대 ${fmtWon(b.limits.cap)}까지예요. 신용점수에 따라 더 낮을 수 있어요.` : `수도권은 ${fmtWon(b.limits.cap)}까지예요.${b.who ? '' : ` 신혼부부·청년가구 우대는 ${fmtWon(S.cap)}이에요.`}`)}
-        ${lim('interest', '소득 기준', b.limits.interest, r.incomeMissing ? '소득을 넣어 주세요.' : `1년 이자가 ${sgi ? '신청하는 본인 소득' : '소득'}의 ${B.interestShare * 100}%를 넘으면 안 돼요. ${b.debt.year ? `지금 갚는 대출 이자 ${fmtWon(Math.round(b.debt.year))}을 빼면 ` : ''}새 전세대출 이자로 1년에 ${fmtWon(Math.round(b.room))}까지 낼 수 있어요.${sgi && p.spouseIncome > 0 ? ' 배우자 소득은 더할 수 없어요.' : ''}`)}
+        ${lim('interest', '소득 기준', b.limits.interest, r.incomeMissing ? '소득을 넣어 주세요.' : `1년 이자를 ${sgi ? '신청하는 본인 소득' : '소득'}의 ${B.interestShare * 100}%까지로 봤어요. ${b.debt.year ? `지금 갚는 대출 이자 ${fmtWon(Math.round(b.debt.year))}을 빼면 ` : ''}새 전세대출 이자로 1년에 ${fmtWon(Math.round(b.room))}까지 낼 수 있어요.${sgi ? `${p.spouseIncome > 0 ? ' 배우자 소득은 더할 수 없어요.' : ''} 상품 안내에는 ‘소득대비 금융비용부담율 40% 이내’라고만 적혀 있어, 1년 이자로 어림한 금액이에요.` : ''}`)}
       </tbody></table></div>
       ${sgi ? `<p class="muted pf-fine">이 대출은 집에 먼저 잡힌 빚과 전세대출을 더한 금액이 집 시세의 80%를 넘으면 받을 수 없거나 줄어요. 공시 금리가 연 ${G.rateRef.from}%부터(${fmtDate(G.rateRef.date)}, 신용 3등급 기준)라 이자가 여기 나온 것보다 클 수 있어요.</p>` : ''}
-      ${O.loan != null && O.loan !== b.loan ? `<p class="muted pf-fine">${O.id === 'sgi' ? '서울보증보험 보증 대출(KB국민은행 기준)' : '주택도시보증공사 전세안심보증'}로는 ${fmtWon(O.loan)}까지예요.</p>` : ''}`;
+      ${O.loan != null && O.loan !== b.loan ? `<p class="muted pf-fine">${O.id === 'sgi' ? '서울보증보험 보증 대출(KB국민은행 기준)' : '주택도시보증공사 전세안심보증'}로는 ${fmtWon(O.loan)}까지예요.${O.incomeMissing ? ' 본인 소득을 넣지 않아 소득 기준은 빠졌어요.' : ''}</p>` : ''}`;
     const notes = [
       p.homes == null && '주택 수를 넣지 않아 집이 없다고 보고 계산했어요.',
       s.repay > 0 && `가진 돈은 돌려받을 보증금에서 지금 전세대출 ${fmtWon(s.repay)}을 갚고 남는 ${fmtWon(s.funds)}으로 봤어요.`,
       p.loans.some((l) => l.kind === 'jeonse' && l.balance == null) && '지금 쓰는 전세대출의 잔액이 비어 있어요. 갚을 돈이 가진 돈에서 빠지지 않았어요.',
       r.deposit > B.maxDeposit && `주택도시보증공사의 보증금 반환보증은 수도권 보증금 ${fmtWon(B.maxDeposit)}까지예요. 이보다 비싼 전세는 서울보증보험 같은 다른 반환보증에 들 수 있는지 계약 전에 확인해 주세요.`,
+      (p.married || p.spouseIncome > 0) && p.loans.some((l) => l.kind !== 'jeonse') && (sgi || left < 0) && '대출이 누구 것인지 나누지 않아 모두 본인 대출로 보고 계산했어요. 배우자 대출이 들어 있으면 본인 한도는 더 클 수 있어요.',
       b.debt.missing && '금리·잔액이나 월 상환액이 비어 있는 대출은 소득 기준에서 빠졌어요.',
     ].filter(Boolean);
     return `<p class="pf-answer">${answer}${caveat}</p>${kpis}
-      ${top && top.deposit > 0 && left >= 0 ? `<p class="pf-top">${r.incomeMissing ? '소득 기준을 빼고 계산하면, ' : ''}가진 돈과 은행 전세대출로 들어갈 수 있는 가장 비싼 전세는 보증금 <b>${fmtWon(top.deposit)}</b> 정도예요.</p>` : ''}
+      ${top && top.deposit > 0 && left >= 0 ? `<p class="pf-top">${top.incomeMissing ? '본인 소득을 넣지 않아 소득 기준을 빼고 계산하면, ' : ''}가진 돈과 은행 전세대출로 들어갈 수 있는 가장 비싼 전세는 보증금 <b>${fmtWon(top.deposit)}</b> 정도예요.</p>` : ''}
       ${left < 0 ? waysHtml(s, opts, top) : ''}
       ${limits}
       ${fundsHtml(s)}

@@ -226,3 +226,27 @@ test('가족에게 무이자로 빌려도 증여로 보지 않는 금액: 4.6% �
   const v = J.familyLoan();
   assert.ok(v * 0.046 < 1000 && (v + 1) * 0.046 >= 1000);
 });
+
+test('신용대출 금액은 만원 단위로 정확하다: 모두 넣어 본 결과와 같다', () => {
+  let c = J.withCredit(sum({ cash: 30300, income: 5003 }), { deposit: 80000, rate: 4 }); // 20만 원만 모자란다
+  assert.equal(c.credit, 20); assert.equal(c.left, 0);
+  for (const [cash, income, deposit, rate, loans] of [[30300, 5003, 80000, 4], [30000, 5200, 120000, 4], [33000, 4000, 80000, 8], [20000, 4500, 65000, 7.5], [9000, 3000, 45000, 3, [{ kind: 'credit', balance: 500, rate: 7 }]], [37000, 5003, 88000, 7]]) {
+    const s = sum({ cash, income, loans }), o = { deposit, rate };
+    c = J.withCredit(s, o);
+    let best = { credit: 0, left: J.evaluate(s, o).plan.left };
+    for (let x = 1; x <= c.room && best.left < 0; x++) {
+      const left = J.evaluate({ ...s, funds: s.funds + x }, { ...o, extraInterest: x * 0.06 }).plan.left;
+      if (left > best.left) best = { credit: x, left };
+    }
+    // 반올림 때문에 충분하지 않을 때의 최댓값은 1만 원까지 다를 수 있다
+    if (best.left >= 0) assert.equal(c.credit, best.credit); else assert.ok(best.left - c.left <= 1, `${best.left} ${c.left}`);
+  }
+});
+
+test('모르는 값을 확정해 말하지 않는다: 신용대출 잔액, 본인 소득', () => {
+  const c = J.withCredit(sum({ cash: 30000, income: 10000, loans: [{ kind: 'credit', monthly: 30 }] }), { deposit: 80000, rate: 4 });
+  assert.equal(c.unknown, true); assert.equal(c.credit, 0);
+  const s = sum({ married: true, joint: true, income: null, spouseIncome: 2000, cash: 30000 });
+  assert.equal(J.evaluate(s, { deposit: 40000, rate: 4 }).incomeMissing, false); // 주택도시보증공사는 합산 소득으로 본다
+  assert.equal(J.maxDeposit(s, { rate: 4 }).incomeMissing, true); // 서울보증보험은 본인 소득이 필요하다
+});
