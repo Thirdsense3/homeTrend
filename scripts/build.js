@@ -83,7 +83,7 @@ function write(rel, data) {
   // 단지·면적별 공시가격 (로드맵 32번)
   const officialData = holding.validate(JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'official-prices.json'), 'utf8')), regions);
 
-  // 서울 단지별 관리비(일부 항목)와 주차 (로드맵 36번)
+  // 서울 단지별 관리비(일부 항목)와 주차 (로드맵 38번)
   const feeData = fees.validate(JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'apt-fees.json'), 'utf8')), regions);
 
   const failures = [];
@@ -159,7 +159,7 @@ function write(rel, data) {
     // all: 이번 달 포함 (이력·변화·지역 데이터 파일), trades: 완성된 달까지 (지표·예측). 지표 쪽 실패 판정도 완성된 달만 본다
     const all = tradeMonths.flatMap((m) => m.rows), trades = all.filter((t) => !isPartial(t));
     const older = await olderMonths(r.code), known = [...older.trades, ...all]; // 전세를 대표 단지에 이을지는 브라우저처럼 전체 기간의 매매로 정한다
-    // 공공임대로 보이는 전세를 받은 기간 전체로 가려 표시한다 (로드맵 35번). 이 아래의 지표·찾기·점수와 지역 파일이 모두 같은 표시를 쓴다
+    // 공공임대로 보이는 전세를 받은 기간 전체로 가려 표시한다 (로드맵 37번). 이 아래의 지표·찾기·점수와 지역 파일이 모두 같은 표시를 쓴다
     const olderRents = an.linkRents(r.code, older.rents, known), marked = finder.markPublic([...olderRents, ...an.linkRents(r.code, rentMonths.flatMap((m) => m.rows), known)], tradeMonths.every((m) => m.ok) ? known : null);
     const allRents = marked.slice(olderRents.length), rents = allRents.filter((t) => !isPartial(t));
     for (const t of marked) if (an.isJeonse(t)) { pubCount.all++; if (t.pub) pubCount.pub++; }
@@ -176,7 +176,7 @@ function write(rel, data) {
     // 단지 찾기 요약 (로드맵 24번): 최근 6개월 + 이번 달 매매. 일괄 거래는 다른 지표처럼 뺀다
     finderRegions[r.code] = finder.summarize(an.markBulk(all).filter((t) => !t.bulk), finderFrom);
     if (tradeMonths.slice(-finder.MONTHS - 1).some((m) => !m.ok)) finderMissing.push(r.code);
-    // 집값으로 공시가격을 어림할 지역 비율 (로드맵 34번)
+    // 집값으로 공시가격을 어림할 지역 비율 (로드맵 36번)
     officialShare[r.code] = holding.share(officialData.regions[r.code], an.markBulk(all), finderFrom);
     // 전세 찾기 요약 (로드맵 30번): 같은 기간의 신규 전세. 계약 구분 없이 받아 둔 달은 신규를 가릴 수 없어 누락으로 본다
     jeonseRegions[r.code] = finder.summarize(finder.newJeonse(allRents, finderFrom), finderFrom);

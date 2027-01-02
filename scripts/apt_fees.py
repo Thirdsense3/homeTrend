@@ -1,4 +1,4 @@
-"""서울 단지별 관리비(일부 항목)와 주차 대수 자료 만들기 (로드맵 36번). 달마다 새 파일이 나오면 손으로 실행한다.
+"""서울 단지별 관리비(일부 항목)와 주차 대수 자료 만들기 (로드맵 38번). 달마다 새 파일이 나오면 손으로 실행한다.
 
   1. https://data.seoul.go.kr/dataList/OA-15822/S/1/datasetView.do 에서 최근 12개월 csv를 받아 한 폴더에 YYYYMM.csv로 둔다
   2. https://data.seoul.go.kr/dataList/OA-15818/S/1/datasetView.do 의 Sheet 탭에서 csv를 받는다 (전화번호가 들어 있으니 저장소에 넣지 않는다)
