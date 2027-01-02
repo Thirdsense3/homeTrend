@@ -176,7 +176,10 @@ test('newJeonse: 매매가 거의 없고 대부분 되풀이된 단지는 통째
   const rows = [...many(8, { deposit: 45006 }), rent({ deposit: 47100 }), rent({ deposit: 46000 })];
   assert.equal(pubs(F.newJeonse(rows, FROM, [])).length, 10);
   assert.equal(pubs(F.newJeonse(rows, FROM)).length, 8); // 매매를 다 받지 못했으면 판정하지 않는다
-  assert.equal(pubs(F.newJeonse(rows, FROM, [trade({ apt: '나아파트', date: '2026-01-05' })])).length, 10); // 받은 전세보다 앞선 매매는 세지 않는다
+  assert.equal(pubs(F.newJeonse(rows, FROM, [trade({ apt: '나아파트', date: '2024-10-31' })])).length, 10); // 2년이 지난 매매는 세지 않는다
+  const sold = [trade({ apt: '나아파트', date: '2026-01-05' })];
+  assert.equal(pubs(F.newJeonse([...rows, rent({ apt: '다아파트' })], FROM, sold)).length, 8); // 다른 단지의 계약일에 따라 달라지지 않는다
+  assert.equal(pubs(F.newJeonse([...rows, ...[...Array(200)].map(() => rent({ date: '2026-01-10' }))], FROM, sold)).length, 8); // 일괄 계약으로 매매 비율이 낮아지지 않는다
   const bulk = [...Array(10)].map(() => rent({ deposit: 45006 }));
   assert.deepEqual(F.newJeonse([...bulk, rent({ area: 59.9, date: '2026-09-01', deposit: 70000 })], FROM, []).map((r) => !!r.pub), [false]); // 일괄 계약만으로 다른 면적까지 가리지 않는다
   assert.equal(pubs(F.newJeonse(rows, FROM, [trade({ apt: '나아파트' })])).length, 8); // 매매가 전세의 1%를 넘으면 되풀이된 계약만
