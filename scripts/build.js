@@ -2,18 +2,20 @@
 // 사용: npm run build  (BUILD_MONTHS=60 기본, MOLIT_API_KEY 없으면 데모 데이터)
 //   BUILD_HISTORY_MONTHS=120: 지역·단지 차트에 보여 줄 기간. 지표·예측·거래 이력은 BUILD_MONTHS로만 계산한다
 //   LEASE_REFILL_CALLS=5000: 계약 구분(신규·갱신)을 채우려고 하루(KST)에 쓸 전월세 요청 수. 0이면 다시 받지 않는다
+//   BUILD_SAVED=1: 자료를 새로 받지 않고 마지막으로 받은 자료로 사이트만 다시 만든다 (lib/saved.js). 쓸 수 없으면 새로 받는다
 //   BACKFILL_MONTHS=1000: 한 번 빌드에서 새로 받을 과거 (지역 × 월) 수. 0이면 과거 자료를 받지 않는다
 require('../lib/env');
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
-const { getMonth, hasMonth, lacksLease, refillLease, monthRange, currentYm, mode, pool, unreachable } = require('../lib/data');
+const { getMonth, cachedMonth, hasMonth, lacksLease, refillLease, monthRange, currentYm, mode, pool, unreachable } = require('../lib/data');
 const { UnreachableError, EXIT_UNREACHABLE } = require('../lib/connection');
 const an = require('../lib/analyze');
 const { pack } = require('../lib/pack');
 const forecast = require('../lib/forecast');
 const { getMacro } = require('../lib/ecos');
 const { getReb, unreachable: rebUnreachable } = require('../lib/reb');
+const savedData = require('../lib/saved');
 const ledger = require('../lib/ledger');
 const ch = require('../lib/changes');
 const { kstNow } = require('../lib/kst');
@@ -86,6 +88,21 @@ function write(rel, data) {
   // 서울 단지별 관리비(일부 항목)와 주차 (로드맵 38번)
   const feeData = fees.validate(JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'apt-fees.json'), 'utf8')), regions);
 
+  // 화면만 배포: 저장된 자료를 쓸 수 있는지 (lib/saved.js). null이면 자료를 새로 받는다
+  let saved = null;
+  if (process.env.BUILD_SAVED === '1' && mode() === 'live') {
+    const s = savedData.read();
+    const why = savedData.unusable(s, { codes: regions.map((r) => r.code), yms: [...yms, partialYm], ym: partialYm, has: hasMonth });
+    if (!why) saved = s;
+    console.log(saved ? `저장된 자료로 빌드 (${s.at}에 받음). 자료 서버를 부르지 않습니다` : `저장된 자료를 쓸 수 없어 새로 받습니다: ${why}`);
+  }
+  const savedMissing = new Set(saved?.missing);
+  async function savedMonth(kind, code, ym) {
+    const rows = savedMissing.has(savedData.monthKey(code, kind, ym)) ? null : await cachedMonth(kind, code, ym);
+    if (!rows) throw new Error('저장된 자료에 없음');
+    return rows;
+  }
+
   const failures = [];
   let total = 0, bytes = 0;
   // 한 달 실패로 지역 전체를 버리지 않도록 월 단위로 받는다 (API 호출은 molit.js에서 직렬화됨)
@@ -93,7 +110,7 @@ function write(rel, data) {
   const fetchAll = (kind, code, months = yms) => pool(months, 6, async (ym) => {
     total++;
     try {
-      return { ym, ok: true, rows: await getMonth(kind, code, ym) };
+      return { ym, ok: true, rows: await (saved ? savedMonth : getMonth)(kind, code, ym) };
     } catch (e) {
       // 연결이 안 되는 서버에서는 남은 달도 모두 시간 초과가 된다 → 바로 멈춘다 (이전 배포 유지)
       if (unreachable()) throw new UnreachableError('국토부');
@@ -107,7 +124,8 @@ function write(rel, data) {
     ? { runNumber: Number(process.env.GITHUB_RUN_NUMBER), runAttempt: Number(process.env.GITHUB_RUN_ATTEMPT) || 1 }
     : null;
   const no = ledger.buildNo(seq);
-  const today = kstNow().toISOString().slice(0, 10);
+  // 저장된 자료로 빌드하면 그 자료를 받은 날로 둔다 (피드의 날짜)
+  const today = saved?.date || kstNow().toISOString().slice(0, 10);
   const recent = no ? ledger.readState('recent') || [] : [];
   const items = [], regionStats = {};
   let continued = false; // 이전 이력이 있는 지역이 하나라도 있으면 비교한 빌드, 없으면 이력 시작
@@ -116,9 +134,9 @@ function write(rel, data) {
   // 키가 없거나 실패해도 실거래 배포는 그대로 진행
   let reb = null;
   try {
-    reb = await getReb(MONTHS);
+    reb = saved ? saved.reb : await getReb(MONTHS);
     if (reb) console.log(`부동산원 지표 ${Object.keys(reb.regions).length}개 지역${reb.missing.length ? ` (실패: ${reb.missing.join(', ')})` : ''}`);
-    else console.log('REB_API_KEY 없음 → 부동산원 지표 생략');
+    else console.log(saved ? '저장된 부동산원 지표 없음 → 생략' : 'REB_API_KEY 없음 → 부동산원 지표 생략');
   } catch (e) {
     console.warn(`부동산원 지표 실패 (생략): ${e.message}`);
   }
@@ -265,10 +283,12 @@ function write(rel, data) {
 
   const partialCodes = (kind) => [...new Set(failures.filter((f) => f.ym === partialYm && f.kind === kind).map((f) => f.code))];
   const partialMissing = { missing: partialCodes('trade'), rentMissing: partialCodes('rent') };
+  const builtAt = new Date().toISOString(), dataAt = saved?.at || builtAt;
   write('data/meta.json', {
     mode: 'static',
     source: mode(),
-    builtAt: new Date().toISOString(),
+    builtAt,
+    dataAt, // 자료를 받은 시각. 저장된 자료로 만든 배포는 builtAt보다 이르다. 화면의 '갱신' 날짜
     // 빌드 순번 (GitHub Actions 실행 번호, 재시도 번호). 배포 확정 단계가 이 값을 그대로 쓴다 (lib/history.js)
     build: seq,
     // 거래별 firstSeen과 비교하는 빌드 번호 (lib/ledger.js)와 빌드 번호 → 날짜(KST) 표. 이력이 없는 빌드는 null
@@ -288,17 +308,18 @@ function write(rel, data) {
   });
 
   // 금리·주택가격 전망 심리 (한국은행 ECOS). 키가 없거나 실패해도 실거래 배포는 그대로 진행
+  let macro = null;
   try {
-    const macro = await getMacro(yms[0], yms[yms.length - 1]);
+    macro = saved ? saved.macro : await getMacro(yms[0], yms[yms.length - 1]);
     if (macro) {
-      write('data/macro.json', { builtAt: new Date().toISOString(), ...macro });
+      write('data/macro.json', { builtAt: dataAt, ...macro });
       console.log(`한국은행 지표 ${macro.series.length}개${macro.missing.length ? ` (실패: ${macro.missing.join(', ')})` : ''}`);
-    } else console.log('ECOS_API_KEY 없음 → 금리·심리 지표 생략');
+    } else console.log(saved ? '저장된 한국은행 지표 없음 → 생략' : 'ECOS_API_KEY 없음 → 금리·심리 지표 생략');
   } catch (e) {
     console.warn(`한국은행 지표 실패 (생략): ${e.message}`);
   }
 
-  if (reb) write('data/reb.json', { builtAt: new Date().toISOString(), ...reb });
+  if (reb) write('data/reb.json', { builtAt: dataAt, ...reb });
 
   // 페이지: public/ 복사 + 분석 모듈 + 정적 모드 표시
   for (const f of fs.readdirSync(path.join(ROOT, 'public'))) {
@@ -334,7 +355,7 @@ function write(rel, data) {
   // 계약 구분 채우기 (다음 빌드부터 반영). 모든 지역이 고르게 채워지도록 최근 달부터 받는다. 과거 자료처럼 실패해도 배포에는 영향이 없다
   // 하루 한도를 나눠 쓰지 않도록, 채우다 멈춘 날에는 과거 자료를 받지 않는다. 몇 달만 실패하고 끝까지 갔으면 받는다
   let leaseStopped = false;
-  if (LEASE_REFILL_CALLS > 0 && leaseStale.length) {
+  if (!saved && LEASE_REFILL_CALLS > 0 && leaseStale.length) {
     const started = Date.now();
     const f = await refillLease(leaseStale, { limit: LEASE_REFILL_CALLS, today, maxMs: LEASE_REFILL_MS });
     leaseStopped = !!f.stopped;
@@ -343,7 +364,7 @@ function write(rel, data) {
   }
   // 과거 자료 받아 두기 (다음 빌드부터 차트에 반영). 사이트 파일은 이미 다 썼으니 여기서 실패해도 배포에는 영향이 없다.
   // 실패는 배포 중단 판정(failures)에 넣지 않는다. 한도 초과 등으로 한 번이라도 실패하면 오늘은 그만 받는다
-  if (mode() === 'live' && BACKFILL_MONTHS > 0 && olderYms.length && !leaseStopped) {
+  if (!saved && mode() === 'live' && BACKFILL_MONTHS > 0 && olderYms.length && !leaseStopped) {
     let fetched = 0, stopped = null;
     const started = Date.now();
     // 모든 지역이 고르게 늘어나도록 최근 달부터 한 달씩 지역을 돌며 받는다
@@ -378,6 +399,8 @@ function write(rel, data) {
     console.error(`실패가 ${(MAX_FAIL_RATIO * 100).toFixed(0)}%를 넘어 빌드를 중단합니다 (이전 배포 유지).`);
     process.exit(1);
   }
+  // 다음 push 배포가 쓸 자료. 중단 판정을 통과한 빌드만 남긴다
+  if (!saved && mode() === 'live') savedData.write({ at: dataAt, date: today, ym: partialYm, missing: failures.map((f) => savedData.monthKey(f.code, f.kind, f.ym)), reb, macro });
 })().catch((e) => {
   if (!e.unreachable) throw e;
   console.error(`${e.message}. 빌드를 중단합니다 (이전 배포 유지).`);

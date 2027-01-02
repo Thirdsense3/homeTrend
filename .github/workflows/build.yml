@@ -8,6 +8,10 @@ on:
         description: '자료 서버에 연결되지 않으면 실패로 끝내지 않고 다음 시도에 넘긴다'
         type: boolean
         default: false
+      saved:
+        description: '자료 서버를 부르지 않고 마지막으로 받은 자료로 사이트만 다시 만든다 (lib/saved.js)'
+        type: boolean
+        default: false
     outputs:
       unreachable:
         description: "자료 서버에 연결되지 않아 멈췄으면 'true'"
@@ -65,6 +69,7 @@ jobs:
       - name: 빌드
         id: build
         env:
+          BUILD_SAVED: ${{ inputs.saved && '1' || '' }}
           BUILD_CAN_RETRY: ${{ inputs.can_retry && '1' || '' }}
           MOLIT_API_KEY: ${{ secrets.MOLIT_API_KEY }}
           ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }} # 선택: 없으면 금리·심리 지표만 빠짐
