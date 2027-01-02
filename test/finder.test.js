@@ -147,4 +147,7 @@ test('search: areaUnder는 상한 이하 거래에서만 고른다', () => {
   const x = find(d, 30000, '59').items[0];
   assert.deepEqual([x.area, x.areaUnder, x.midUnder], ['59', '65', 25000]);
   assert.equal(find(d, 50000, '59').items[0].areaUnder, '59');
+  // 중간값도 그 면적 거래로만 구할 수 있다
+  const m = find(data([trade({ area: 59, price: 20000 }), trade({ area: 59, price: 29000 }), trade({ area: 65, price: 25000 })]), 30000, '59').items[0];
+  assert.deepEqual([m.areaUnder, m.midAreaUnder, m.midUnder], ['59', 24500, 25000]);
 });

@@ -4933,11 +4933,13 @@ async function viewFind(id) {
       : s.funds == null ? '내 조건에 가진 돈과 소득을 넣으면 들어갈 수 있는 가장 비싼 전세를 계산해요.' : '';
     const kpi = (label, value, hint) => `<div class="kpi"><div class="label">${label}</div><div class="value num">${value}</div><div class="hint">${hint}</div></div>`;
     const top = ctx.top?.deposit, r = top ? ctx.at(top) : null;
-    const notes = !r ? [] : [
-      ...s.notes.filter((n) => n.id === 'repay').map((n) => esc(n.text)),
+    const notes = [
+      ...(canCalc ? s.notes.filter((n) => n.id === 'repay').map((n) => esc(n.text)) : []), // 가능 보증금이 0이어도 까닭을 알 수 있게
+      ...(!r ? [] : [
       r.incomeMissing && `${r.bank.id === 'sgi' ? '본인 ' : ''}소득이 없어 소득 기준을 빼고 계산했어요. 실제로는 덜 빌릴 수 있어요.`,
       r.bank.debt.missing && '금리·잔액이나 월 상환액이 비어 있는 대출은 소득 기준에서 빠졌어요. 실제로는 덜 빌릴 수 있어요.',
       s.profile.homes == null && '주택 수를 넣지 않아 집이 없다고 보고 계산했어요.',
+      ]),
     ].filter(Boolean);
     return `${canCalc || typed() ? `<div class="kpis find-kpis">
         ${typed() ? kpi('직접 넣은 보증금 · 이 값으로 찾는 중', fmtEok(typed()), '모든 지역·면적에 같은 값을 써요') : ''}
@@ -5019,8 +5021,8 @@ async function viewFind(id) {
     if (badBudget) { results = []; out.innerHTML = `<p class="card muted">${J ? '보증금을 만원 단위 숫자로 넣어 주세요. 4억이면 40000이에요' : '예산을 만원 단위 숫자로 넣어 주세요. 8억이면 80000이에요'}. 비우면 내 조건으로 계산해요.</p>`; return; }
     if (!typed() && !canCalc) { results = []; out.innerHTML = ''; return; }
     const all = Fd.search(data, { band: input.band, codes: inScope().map((r) => r.code), limit });
-    // 단지 줄의 면적은 상한 이하로 가장 많이 거래된 면적이다. 금액과 다른 면적으로 계산하거나 저장하지 않게
-    results = all.filter((r) => r.under).sort(sorters[input.sort]).map((r) => ({ ...r, items: r.items.map((x) => ({ ...x, area: x.areaUnder })) }));
+    // 단지 줄의 면적은 상한 이하로 가장 많이 거래된 면적이고, 중간값도 그 면적 거래로 구한다. 금액과 다른 면적으로 계산하거나 저장하지 않게
+    results = all.filter((r) => r.under).sort(sorters[input.sort]).map((r) => ({ ...r, items: r.items.map((x) => ({ ...x, area: x.areaUnder, midUnder: x.midAreaUnder })) }));
     const none = all.filter((r) => !r.under);
     const sum = (k) => all.reduce((a, r) => a + r[k], 0);
     const lost = all.filter((r) => data.missing.includes(r.code)).map((r) => esc(short(regionOf(r.code).name)));
@@ -5034,12 +5036,12 @@ async function viewFind(id) {
         <li>최근 ${data.months}개월과 이번 달에 새로 맺은 전세예요. 갱신 계약은 살던 사람의 보증금이라 뺐고, 신규인지 적혀 있지 않은 계약도 뺐어요.</li>
         <li>이번 달과 지난달 계약은 신고가 끝나지 않아 더 늘 수 있어요. *는 이번 달 계약이에요.</li>
         <li>같은 날 한 단지에서 10건 이상 맺은 계약은 뺐어요. 한 단지의 같은 면적대에 새 계약이 5건 이상이면, 보증금이 ㎡당 중간값의 절반보다 낮은 계약도 뺐어요.</li>
-        <li>빌릴 돈은 ${word()} 이하 계약의 중간값에서 가진 돈을 모두 쓰고 모자란 금액이에요.</li>
+        <li>빌릴 돈은 줄에 적힌 면적의 ${word()} 이하 계약 중간값에서 가진 돈을 모두 쓰고 모자란 금액이에요.</li>
         ${state.supply ? `<li>입주 예정은 지역 전체의 분양·임대를 더한 추정치예요 (${fmtDate(state.supply.asOf)} 기준).</li>` : ''}
       </ul></details>
       <p class="muted pf-fine">집주인의 빚이나 집값에 따라 대출과 보증금 반환보증이 거절될 수 있어요. 계약하기 전에 등기부등본과 보증 가입 여부를 확인하세요.</p>` : `<ul class="pf-notes muted">
         <li>최근 ${data.months}개월과 이번 달의 매매예요. 가족 간 저가 거래가 섞일 수 있는 직거래(신고된 유형 기준)와 통매각 같은 일괄 거래는 뺐어요. 이번 달과 지난달은 신고가 끝나지 않아 거래가 더 늘 수 있어요 (*는 이번 달 계약).</li>
-        <li>필요 현금 여유는 그 단지의 ${word()} 이하 거래 중간값으로 산다고 볼 때 내 자금에서 필요 현금을 뺀 돈이에요. 층·동·수리 상태에 따라 실제 가격은 달라요.</li>
+        <li>필요 현금 여유는 줄에 적힌 면적의 ${word()} 이하 거래 중간값으로 산다고 볼 때 내 자금에서 필요 현금을 뺀 돈이에요. 층·동·수리 상태에 따라 실제 가격은 달라요.</li>
         <li>토지거래허가구역은 계약 전에 허가를 받아야 하고 ${Ln.RULES.landPermit.residenceYears}년 실거주 의무가 있어요.</li>
         ${state.supply ? `<li>입주 예정은 지역 전체의 분양·임대를 더한 추정치예요 (${fmtDate(state.supply.asOf)} 기준).</li>` : ''}
       </ul>`}`;
