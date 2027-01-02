@@ -147,6 +147,7 @@ function write(rel, data) {
   const leaseStale = []; // 계약 구분 없이 받아 둔 전월세 (지역, 월)
   const leaseCount = { 신규: 0, 갱신: 0, '': 0 }; // 최근 6개 완성월 전세의 계약 구분 (빌드 로그)
   const panels = [];
+  const officialShare = {};
   const finderFrom = finder.fromDate(yms), finderRegions = {}, finderMissing = [], jeonseRegions = {}, jeonseMissing = [], scoreRegions = {}, scoreMissing = [];
   await pool(regions, 2, async (r) => {
     const [tradeMonths, rentMonths] = [await fetchAll('trade', r.code, [...yms, partialYm]), await fetchAll('rent', r.code, [...yms, partialYm])];
@@ -167,6 +168,8 @@ function write(rel, data) {
     // 단지 찾기 요약 (로드맵 24번): 최근 6개월 + 이번 달 매매. 일괄 거래는 다른 지표처럼 뺀다
     finderRegions[r.code] = finder.summarize(an.markBulk(all).filter((t) => !t.bulk), finderFrom);
     if (tradeMonths.slice(-finder.MONTHS - 1).some((m) => !m.ok)) finderMissing.push(r.code);
+    // 집값으로 공시가격을 어림할 지역 비율 (로드맵 34번)
+    officialShare[r.code] = holding.share(officialData.regions[r.code], an.markBulk(all), finderFrom);
     // 전세 찾기 요약 (로드맵 30번): 같은 기간의 신규 전세. 계약 구분 없이 받아 둔 달은 신규를 가릴 수 없어 누락으로 본다
     jeonseRegions[r.code] = finder.summarize(finder.newJeonse(allRents, finderFrom, tradeMonths.every((m) => m.ok) ? all : null), finderFrom);
     if (rentMonths.slice(-finder.MONTHS - 1).some((m) => !m.ok || lacksLease(m.ym, m.rows))) jeonseMissing.push(r.code);
@@ -235,7 +238,7 @@ function write(rel, data) {
     for (const [dong, name] of search[r.code] || []) { listed++; if (coords.regions[r.code]?.[`${dong}|${name}`]) located++; }
   }
   console.log(`단지 좌표: ${located.toLocaleString()}/${listed.toLocaleString()}곳 (${coords.release} 자료), 호재 ${developmentData.items.length}건, 서울 재개발·재건축 ${renewalData.items.length}곳 (${renewalData.asOf} 말)`);
-  for (const r of regions) write(`data/official/${r.code}.json`, holding.publish(officialData, r.code));
+  for (const r of regions) write(`data/official/${r.code}.json`, holding.publish(officialData, r.code, officialShare[r.code]));
   // 이번 달 이전 입주 예정은 뺀다 (이미 입주했거나 미뤄졌을 수 있음)
   write('data/supply.json', supply.publish(supplyData, `${partialYm.slice(0, 4)}-${partialYm.slice(4)}`));
   console.log(`입주 예정: ${supplyData.asOf} 기준, 추적 지역 ${supplyData.kept}행 (그 밖 ${supplyData.dropped}행 제외)`);

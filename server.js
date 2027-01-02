@@ -156,7 +156,8 @@ const routes = [
   // 단지·면적별 공시가격 (scripts/official_price.py로 만든 파일)
   [/^\/api\/official\/(\d{5})$/, async ([code]) => {
     if (!regionOf(code)) throw notFound();
-    return holding.publish(readData('official-prices.json'), code);
+    const data = readData('official-prices.json'), { rows } = await cachedRange('trade', code, finder.MONTHS + 1);
+    return holding.publish(data, code, holding.share(data.regions[code], an.markBulk(rows), finder.fromDate(monthRange(finder.MONTHS))));
   }],
 
   // 입주 예정 물량 (data/supply.csv + supply.json). 정책 자료처럼 매번 읽고 검사한다

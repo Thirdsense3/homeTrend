@@ -57,3 +57,24 @@ test('자료 파일 형식', () => {
   assert.throws(() => H.validate({ ...data, regions: { ...data.regions, [first]: { '동|1': [[100, 5, 4, 6, 1, 0]] } } }, regions), /형식 오류/);
   assert.equal(H.publish(data, first).places, data.regions[first]);
 });
+
+test('집값에 견준 공시가격 비율: 직거래·일괄·기간 밖 거래를 빼고, 적으면 어림하지 않는다', () => {
+  const places = { '동|1': [[8490, 50000, 55000, 60000, 10, 52000]] };
+  const t = (price, more) => ({ dong: '동', jibun: '1', area: 84.9, date: '2026-08-01', kind: '중개거래', price, ...more });
+  const rows = Array.from({ length: 30 }, () => t(100000));
+  assert.deepEqual(H.share(places, rows, '2026-07-01'), { v: 0.55, n: 30 });
+  assert.equal(H.share(places, rows.slice(1), '2026-07-01'), null);
+  const noise = [t(1, { kind: '직거래' }), t(1, { bulk: true }), t(1, { date: '2026-06-30' }), t(1, { jibun: '2' })];
+  assert.deepEqual(H.share(places, [...rows, ...noise], '2026-07-01'), { v: 0.55, n: 30 });
+});
+
+test('한 달 몫 보유세: 아는 공시가격이 먼저, 없으면 지역 비율, 둘 다 없으면 null', () => {
+  const known = H.monthly({ price: 300000, official: 172300, prev: 131600, share: { v: 0.5, n: 99 } });
+  assert.equal(known.est, false);
+  near(known.month, 439 / 12, 0.1);
+  const est = H.monthly({ price: 100000, prev: 1, share: { v: 0.55, n: 99 } }); // 지난해 값은 단지를 알 때만 쓴다
+  assert.equal(est.est, true);
+  assert.equal(est.official, 55000);
+  assert.equal(est.tax.total, H.tax(55000).total);
+  assert.equal(H.monthly({ price: 100000 }), null);
+});
