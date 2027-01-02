@@ -2851,7 +2851,7 @@ function readAsking(raw, mid) {
   if (p) {
     const n = /^\d+$/.test(p) ? Number(p) : NaN;
     if (!(n > 0)) out.priceErr = '숫자로 넣어 주세요. 10억이면 100000이에요.';
-    else if (mid && (n < mid * 0.3 || n > mid * 3)) out.priceErr = `만원 단위로 넣어 주세요. 10억이면 100000이에요. 지금은 ${fmtEok(n)} 원이에요.`;
+    else if (mid && (n < mid * 0.05 || n > mid * 20)) out.priceErr = `만원 단위로 넣어 주세요. 10억이면 100000이에요. 지금은 ${fmtEok(n)} 원이에요.`;
     else out.price = n;
   }
   return out;
@@ -2897,13 +2897,13 @@ async function askingCard(code, key, area, id) {
   const draw = () => {
     const raw = { price: form.elements.price.value, floor: form.elements.floor.value };
     askInput.set(inputKey, raw);
-    const x = readAsking(raw, base.mid), e = S.estimate(ctx, key, area, x.floor), j = x.price && S.judge(x.price, e);
+    const x = readAsking(raw, base.mid), e = S.estimate(ctx, key, area, x.floor), j = x.price && !x.floorErr && S.judge(x.price, e); // 층을 잘못 넣었으면 엉뚱한 층으로 판정하지 않는다
     hint('price', x.priceErr, x.price ? fmtEok(x.price) : '');
     hint('floor', x.floorErr, '');
     const pct = j && Math.abs(j.diff) >= 0.005 ? `어림값보다 ${fmtPct(Math.abs(j.diff), 0)} ${j.diff > 0 ? '높아요' : '낮아요'}` : '어림값과 거의 같아요';
     const head = !j ? `${x.floor ? `${x.floor}층은` : '요즘'} ${fmtEok(e.mid)}쯤이에요`
       : { high: '최근 거래보다 비싼 편이에요', low: '최근 거래보다 싼 편이에요', mid: '최근 거래 범위 안이에요' }[j.id];
-    const body = !j ? '최근 거래를 오늘 값으로 옮겨 어림했어요. 매물 가격을 넣으면 비싼지 견줘요.'
+    const body = x.floorErr ? '층을 고치면 그 층 값으로 견줘요. 지금은 10~15층으로 어림했어요.' : !j ? '최근 거래를 오늘 값으로 옮겨 어림했어요. 매물 가격을 넣으면 비싼지 견줘요.'
       : `${pct}.${j.id === 'low' ? ' 수리 상태, 세입자, 급매인지 등 싼 이유를 중개사에게 물어보세요.' : j.id === 'high' ? ' 수리 상태나 향처럼 비싼 이유가 있는지 물어보세요.' : x.price > (e.mid + e.hi) / 2 ? ' 범위 안에서는 비싼 쪽이에요.' : x.price < (e.mid + e.lo) / 2 ? ' 범위 안에서는 싼 쪽이에요.' : ''}`;
     // 막대: 어림 범위와 매물 가격이 모두 들어오게 양쪽에 여유를 둔다
     const lo = Math.min(e.lo, x.price || e.lo), hi = Math.max(e.hi, x.price || e.hi), pad = (hi - lo) * 0.12 || 1;
@@ -2917,7 +2917,7 @@ async function askingCard(code, key, area, id) {
         <li>같은 방법으로 이 지역의 지난 거래 ${e.test.n.toLocaleString()}건을 맞혀 보니 열에 여덟이 이 범위 안이었어요.</li>
         <li>향, 동 위치, 수리 상태는 자료에 없어 넣지 못했어요. 시장이 갑자기 꺾이거나 뛸 때는 많이 빗나갈 수 있어요.</li>
         <li>넣은 가격과 층은 저장하거나 보내지 않아요.</li></ul>`;
-    return j ? `${head}. ${pct}.` : '';
+    return j ? `${head}. ${pct}.` : `${head}.`;
   };
   let timer;
   form.addEventListener('input', () => { const t = draw(); clearTimeout(timer); timer = setTimeout(() => { status.textContent = t; }, 700); }); // 글자마다 읽지 않게 멈춘 뒤에 알린다

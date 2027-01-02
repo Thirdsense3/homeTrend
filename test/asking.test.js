@@ -28,6 +28,16 @@ test('오르는 지역: 지난 거래를 오늘 값으로 올린다', () => {
   assert.ok(Math.abs(e.mid / 100000 - 1) < 0.02, e.mid);
 });
 
+test('달이 바뀌는 하루에 한 달치가 붙지 않고, 층이 섞인 반복 거래를 가격 변화로 보지 않는다', () => {
+  const up = market(0.0006, 0.002);
+  const mid = (ago) => S.estimate(S.prepare([...up, ...[0, 1, 2].map((i) => row('대상', ago + i * 0.1, 90000))], iso(0)), '중동|대상', 84.9, 12).mid;
+  assert.ok(Math.abs(mid(31) / mid(30) - 1) < 0.005); // 11-30과 12-01
+  // 예전 거래는 모두 1층, 최근 거래는 모두 12층인 지역. 층 차이를 빼면 가격은 그대로다
+  const mix = market(0, 0.002).map((r) => (r.date < iso(45) ? { ...r, floor: 1, price: Math.round(r.price * Math.exp(-0.073)) } : r));
+  const e = S.estimate(S.prepare([...mix, ...[50, 60, 70].map((ago) => row('대상', ago, 90000))], iso(0)), '중동|대상', 84.9, 12);
+  assert.ok(Math.abs(e.mid / 90000 - 1) < 0.01, e.mid);
+});
+
 test('낮은 층은 싸게, 층을 모르면 10~15층으로 본다', () => {
   const rows = [20, 40, 60].map((ago) => row('대상', ago, 90000));
   assert.ok(at(rows, '대상', 1).mid < at(rows).mid * 0.95);
