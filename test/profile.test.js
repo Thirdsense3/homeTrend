@@ -66,3 +66,36 @@ test('normalize: 신혼가구는 예·아니오·입력 안 함을 구분하고,
   assert.deepEqual(P.normalize(JSON.parse(JSON.stringify(p))), p);
   assert.equal(p.assets, 51100);
 });
+
+test('summary: 지금 전세대출은 돌려받을 보증금에서 갚는다. 이미 뺐다고 답하면 빼지 않는다', () => {
+  const raw = { cash: 5000, deposit: 20000, income: 6000, homes: 0, loans: [{ kind: 'jeonse', balance: 15000, monthly: 50 }, { kind: 'credit', balance: 1000, monthly: 30 }] };
+  let s = P.summary(raw);
+  assert.equal(s.funds, 10000); assert.equal(s.repay, 15000); assert.equal(s.askNet, true);
+  assert.equal(s.debtYear, 960); assert.equal(s.keepYear, 360); // 갚을 전세대출은 새 대출 심사에서 빠진다
+  assert.equal(P.summary({ ...raw, depositNet: 'no' }).funds, 10000);
+  s = P.summary({ ...raw, depositNet: 'yes' });
+  assert.equal(s.funds, 25000); assert.equal(s.repay, 0); assert.equal(s.askNet, true); assert.equal(s.keepYear, 360);
+  s = P.summary({ ...raw, deposit: null }); // 돌려받을 보증금을 넣지 않으면 예전처럼 본다
+  assert.equal(s.funds, 5000); assert.equal(s.askNet, false); assert.equal(s.keepYear, 960);
+});
+
+test('summary: 전세대출 잔액을 모르면 빼지 않고 묻고, 보증금보다 많으면 알린다', () => {
+  const s = P.summary({ deposit: 20000, income: 6000, homes: 0, loans: [{ kind: 'jeonse', monthly: 50 }] });
+  assert.equal(s.funds, 20000); assert.equal(s.keepYear, 600);
+  assert.ok(s.notes.some((n) => n.level === 'need' && /잔액/.test(n.text)));
+  const over = P.summary({ deposit: 5000, income: 6000, homes: 0, loans: [{ kind: 'jeonse', balance: 15000 }] });
+  assert.equal(over.funds, 0); // 음수가 되지 않는다
+  assert.match(over.notes[1].text, /10,000만 원/);
+  assert.deepEqual(over.notes.map((n) => n.level), ['need', 'warn']); // 다 못 갚으면 월 상환액도 필요하다
+});
+
+test('summary: 다 갚지 못하는 전세대출은 계속 갚는 대출로 보고, 보증금 0원도 입력값이다', () => {
+  const loans = [{ kind: 'jeonse', balance: 20000, monthly: 80 }];
+  let s = P.summary({ cash: 5000, deposit: 10000, income: 6000, homes: 0, loans });
+  assert.equal(s.funds, 0); assert.equal(s.repay, 15000); assert.equal(s.keepYear, 960);
+  s = P.summary({ cash: 20000, deposit: 0, depositNet: 'yes', income: 6000, homes: 0, loans });
+  assert.equal(s.funds, 20000); assert.equal(s.askNet, true); assert.equal(s.keepYear, 0);
+  s = P.summary({ deposit: 30000, homes: 0, loans: [{ kind: 'jeonse', balance: 5000, monthly: 20 }, { kind: 'jeonse', balance: 7000, monthly: 30 }] });
+  assert.equal(s.funds, 18000); assert.equal(s.keepYear, 0);
+  assert.equal(P.summary({ deposit: 30000, homes: 0, loans: [{ kind: 'jeonse', balance: 0, monthly: 80 }] }).keepYear, 960); // 잔액 0원이면 갚을 것이 없다
+});

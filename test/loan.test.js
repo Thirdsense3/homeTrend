@@ -347,3 +347,13 @@ test('dsrIncome: 부부 소득은 각자 산정해 더하고, 합산하지 않�
   assert.deepEqual(miss.people.map((x) => x.noPrev), [false, true]); // 배우자의 전년 소득이 빠진 것도 알린다
   assert.equal(L.dsrIncome(p({ spousePrev: null }), '2027-02-01').noPrev, false); // 합산하지 않으면 묻지 않는다
 });
+
+test('매매 계산: 지금 전세대출을 갚고 남는 돈으로 보고, 그 상환액은 DSR에서 뺀다', () => {
+  const P = require('../lib/profile');
+  const base = { cash: 10000, deposit: 30000, income: 7000, homes: 0 }, opts = { price: 60000, code: '11680', rate: 4 };
+  const clean = L.evaluate(P.summary(base), opts);
+  const owed = L.evaluate(P.summary({ ...base, loans: [{ kind: 'jeonse', balance: 20000, monthly: 70 }] }), opts);
+  assert.equal(owed.left, clean.left - 20000);
+  assert.equal(owed.limits.dsr, clean.limits.dsr);
+  assert.ok(L.maxPrice(P.summary({ ...base, loans: [{ kind: 'jeonse', balance: 20000 }] }), opts) < L.maxPrice(P.summary(base), opts));
+});
