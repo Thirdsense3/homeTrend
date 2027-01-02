@@ -1204,7 +1204,10 @@ async function route() {
     }
     const view = parts[0];
     // 단지 찾기는 매매·전세를 주소에 둔다 (뒤로 가기·새로고침). 조건과 금액은 주소에 넣지 않는다
-    if (view === 'find' && (parts[1] === 'sale' || parts[1] === 'jeonse') && parts[1] !== state.deal) setDeal(parts[1]);
+    if (view === 'find') {
+      if (parts[1] !== 'sale' && parts[1] !== 'jeonse') history.replaceState(null, '', `#/find/${state.deal}`);
+      else if (parts[1] !== state.deal) setDeal(parts[1]);
+    }
     const group = view === 'g' && parts[1] ? parts[1] : '서울'; // 개요에서 보는 지역 묶음. 상단 탭은 '시세' 하나다
     const tab = view === 'watch' ? 'watch'
       : view === 'privacy' ? null
@@ -2325,8 +2328,8 @@ function initDeal() {
     const b = e.target.closest('button[data-d]');
     if (!b || b.dataset.d === state.deal) return;
     setDeal(b.dataset.d);
-    if (location.hash.startsWith('#/find/')) history.replaceState(null, '', `#/find/${state.deal}`);
     metrics.track('deal', { k: state.deal });
+    if (location.hash.startsWith('#/find')) { location.hash = `#/find/${state.deal}`; return; } // 주소가 바뀌면 화면을 다시 그린다
     if (!state.meta) return; // 첫 화면을 그리는 중이면 그 화면이 바뀐 보기로 그린다
     state.dealSwitch = true;
     route();
@@ -4824,7 +4827,8 @@ const findStore = {
       jeonseBudget: Number.isFinite(v?.jeonseBudget) && v.jeonseBudget > 0 ? Math.round(v.jeonseBudget) : null, // 전세 찾기에 넣은 보증금. 매매 예산과 섞지 않는다
     };
   },
-  set(v) { try { localStorage.setItem(FIND_KEY, JSON.stringify(v)); } catch (_) { /* 저장 불가 */ } },
+  // 바꾼 값만 지금 저장된 값에 합친다. 다른 탭에서 넣거나 지운 예산을 되돌리지 않게
+  set(patch) { try { localStorage.setItem(FIND_KEY, JSON.stringify({ ...this.get(), ...patch })); } catch (_) { /* 저장 불가 */ } },
   clear() { try { localStorage.removeItem(FIND_KEY); } catch (_) { /* 저장 불가 */ } },
 };
 const finderOf = (key, path) => () => (state[key] ||= api(STATIC ? `data/${path}.json` : `/api/${path}`).catch((e) => { state[key] = null; throw e; }).then((d) => {
@@ -4930,6 +4934,7 @@ async function viewFind(id) {
     const kpi = (label, value, hint) => `<div class="kpi"><div class="label">${label}</div><div class="value num">${value}</div><div class="hint">${hint}</div></div>`;
     const top = ctx.top?.deposit, r = top ? ctx.at(top) : null;
     const notes = !r ? [] : [
+      ...s.notes.filter((n) => n.id === 'repay').map((n) => esc(n.text)),
       r.incomeMissing && `${r.bank.id === 'sgi' ? '본인 ' : ''}소득이 없어 소득 기준을 빼고 계산했어요. 실제로는 덜 빌릴 수 있어요.`,
       r.bank.debt.missing && '금리·잔액이나 월 상환액이 비어 있는 대출은 소득 기준에서 빠졌어요. 실제로는 덜 빌릴 수 있어요.',
       s.profile.homes == null && '주택 수를 넣지 않아 집이 없다고 보고 계산했어요.',
@@ -4943,13 +4948,14 @@ async function viewFind(id) {
   }
   function budgetHtml() {
     if (J) return jeonseBudgetHtml();
+    const repayNote = s.notes.filter((n) => n.id === 'repay').map((n) => n.text).join(' ');
     const why = s.empty ? '내 조건에 자금·소득·주택 수를 넣으면 최대 매수 가능가를 계산해요.'
       : !s.supported ? '최대 매수 가능가는 무주택 실거주 매수만 계산해요. 내 조건의 주택 수와 실거주 목적을 확인해 주세요.'
         : s.funds == null ? '내 조건에 쓸 수 있는 자금을 넣으면 최대 매수 가능가를 계산해요.' : '';
     const manual = input.budget ? `<div class="kpi"><div class="label">직접 넣은 예산 · 이 값으로 찾는 중</div><div class="value num">${fmtEok(input.budget)}</div><div class="hint">지역·면적과 관계없이 같은 가격을 써요</div></div>` : '';
     return `${canCalc || manual ? `<div class="kpis find-kpis">${manual}${canCalc ? limitCards() : ''}</div>` : ''}
       ${why ? `<p class="find-need">${why} <a href="#/me">내 조건 넣기 →</a>${input.budget ? '' : ' 또는 위에 예산을 직접 넣어 주세요.'}</p>` : ''}
-      ${canCalc && incomeNote ? `<p class="find-need">${incomeNote} <a href="#/me">내 조건 넣기 →</a></p>` : ''}
+      ${canCalc && (incomeNote || repayNote) ? `<p class="find-need">${[incomeNote, esc(repayNote)].filter(Boolean).join(' ')} <a href="#/me">내 조건 넣기 →</a></p>` : ''}
       ${canCalc ? `<p class="muted pf-fine">1천만 원 단위로 필요 현금(매매가 − 대출 + 세금·비용)이 내 자금 ${fmtEok(s.funds)}${s.repay ? `(지금 전세대출 ${fmtEok(s.repay)}을 갚은 뒤)` : ''} 이하인 가장 높은 가격이에요. 대출 금리 ${rate}% (${rateFrom}). 참고값이며 실제 한도·금리는 금융기관 심사로 정해져요. 규칙 기준일 ${fmtDate(Ln.RULES.asOf)} · <a href="#/me">자세한 계산은 내 조건</a></p>` : ''}`;
   }
 
@@ -4985,7 +4991,7 @@ async function viewFind(id) {
   function itemsHtml(r) {
     const items = [...r.items].sort(sorters[input.sort]);
     const shown = full.has(r.code) ? items : items.slice(0, FIND_ROWS);
-    return `<div class="table-wrap mcards"><table><thead><tr><th class="l">단지 · 가장 많이 거래된 면적</th><th>${word()} 이하 / 전체</th><th>${range1}</th><th>마지막 계약</th><th>${word()} 이하 마지막</th><th>${J ? '빌릴 돈 · 한 달 이자' : '필요 현금 여유'}</th><th></th></tr></thead>
+    return `<div class="table-wrap mcards"><table><thead><tr><th class="l">단지 · ${word()} 이하에서 가장 많은 면적</th><th>${word()} 이하 / 전체</th><th>${range1}</th><th>마지막 계약</th><th>${word()} 이하 마지막</th><th>${J ? '빌릴 돈 · 한 달 이자' : '필요 현금 여유'}</th><th></th></tr></thead>
       <tbody>${shown.map((x) => itemRow(r.code, x)).join('')}</tbody></table></div>
       ${shown.length < items.length ? `<button type="button" class="btn" data-more="${r.code}">${items.length - shown.length}개 더 보기</button>` : ''}
       <p class="links find-links"><a href="#/r/${r.code}">${esc(short(regionOf(r.code).name))} 지역 화면 →</a></p>`;
@@ -5013,20 +5019,21 @@ async function viewFind(id) {
     if (badBudget) { results = []; out.innerHTML = `<p class="card muted">${J ? '보증금을 만원 단위 숫자로 넣어 주세요. 4억이면 40000이에요' : '예산을 만원 단위 숫자로 넣어 주세요. 8억이면 80000이에요'}. 비우면 내 조건으로 계산해요.</p>`; return; }
     if (!typed() && !canCalc) { results = []; out.innerHTML = ''; return; }
     const all = Fd.search(data, { band: input.band, codes: inScope().map((r) => r.code), limit });
-    results = all.filter((r) => r.under).sort(sorters[input.sort]);
+    // 단지 줄의 면적은 상한 이하로 가장 많이 거래된 면적이다. 금액과 다른 면적으로 계산하거나 저장하지 않게
+    results = all.filter((r) => r.under).sort(sorters[input.sort]).map((r) => ({ ...r, items: r.items.map((x) => ({ ...x, area: x.areaUnder })) }));
     const none = all.filter((r) => !r.under);
     const sum = (k) => all.reduce((a, r) => a + r[k], 0);
     const lost = all.filter((r) => data.missing.includes(r.code)).map((r) => esc(short(regionOf(r.code).name)));
     const bandText = input.band === 'all' ? '모든 면적' : `전용 ${bandName(input.band)}`;
     out.innerHTML = `<p class="lead" role="status">${fmtDate(data.from)}부터 ${bandText}에서 ${J && !typed() ? `가능 보증금(${fmtEok(ctx.top.deposit)})` : word()} 이하로 ${J ? '새로 계약한 전세가' : '체결된 거래가'} 있었던 곳은 <b>${results.length}개 지역, ${sum('aptsUnder').toLocaleString()}개 단지</b>예요. <span class="muted">(전체 ${sum('total').toLocaleString()}건 중 ${sum('under').toLocaleString()}건)</span></p>
-      <p class="find-past"><b>지난 ${J ? '계약이며, 지금 나온 전세' : '거래이며, 지금 살 수 있는'} 매물이 아니에요.</b> 현재 매물과 호가는 단지 화면의 링크에서 확인하세요.${J ? ' 공공임대처럼 입주 자격이 있는 단지도 섞여 있을 수 있어요.' : ''}</p>
+      <p class="find-past"><b>지난 ${J ? '계약이며, 지금 나온 전세' : '거래이며, 지금 살 수 있는'} 매물이 아니에요.</b> 현재 매물과 호가는 단지 화면의 링크에서 확인하세요.${J ? ' 공공임대처럼 입주 자격을 따지는 단지도 섞여 있을 수 있어요.' : ''}</p>
       ${lost.length ? `<p class="find-past">거래 자료를 다 받지 못한 지역이 있어 실제보다 적게 나올 수 있어요: ${lost.length > 8 ? `${lost.slice(0, 8).join(', ')} 외 ${lost.length - 8}곳` : lost.join(', ')}</p>` : ''}
       ${results.map(regionHtml).join('') || `<p class="card muted">이 조건으로는 ${word()} 이하로 ${J ? '새로 계약한 전세가' : '체결된 거래가'} 없어요. 면적대나 지역을 넓혀 보세요.</p>`}
       ${results.length && none.length ? `<p class="muted pf-fine">${word()} 이하 ${J ? '신규 전세가' : '거래가'} 없던 지역: ${none.map((r) => `${esc(short(regionOf(r.code).name))}${data.missing.includes(r.code) ? ' (일부 달 자료 누락)' : ''}`).join(', ')}</p>` : ''}
       ${J ? `<details class="find-notes muted"><summary>어떤 계약을 보여 주나요?</summary><ul class="pf-notes">
         <li>최근 ${data.months}개월과 이번 달에 새로 맺은 전세예요. 갱신 계약은 살던 사람의 보증금이라 뺐고, 신규인지 적혀 있지 않은 계약도 뺐어요.</li>
         <li>이번 달과 지난달 계약은 신고가 끝나지 않아 더 늘 수 있어요. *는 이번 달 계약이에요.</li>
-        <li>같은 날 한 단지에서 10건 이상 맺은 계약과, 같은 단지의 비슷한 면적보다 보증금이 절반 넘게 낮은 계약은 뺐어요.</li>
+        <li>같은 날 한 단지에서 10건 이상 맺은 계약은 뺐어요. 한 단지의 같은 면적대에 새 계약이 5건 이상이면, 보증금이 ㎡당 중간값의 절반보다 낮은 계약도 뺐어요.</li>
         <li>빌릴 돈은 ${word()} 이하 계약의 중간값에서 가진 돈을 모두 쓰고 모자란 금액이에요.</li>
         ${state.supply ? `<li>입주 예정은 지역 전체의 분양·임대를 더한 추정치예요 (${fmtDate(state.supply.asOf)} 기준).</li>` : ''}
       </ul></details>
@@ -5058,7 +5065,8 @@ async function viewFind(id) {
       e.target.setAttribute('aria-invalid', badBudget);
       document.getElementById('findEok').textContent = badBudget ? '만원 단위 숫자로 넣어 주세요' : moneyHint();
     } else input[name] = value;
-    findStore.set(input);
+    const k = name === 'budget' ? budgetKey : name;
+    findStore.set({ [k]: input[k] });
     full.clear();
     render();
   });
@@ -5351,7 +5359,7 @@ async function viewScore(id) {
   document.getElementById('scoreReset').addEventListener('click', () => { w = Sc.normalizeWeights(null); saveWeights(); drawWeights(); render(); });
   document.getElementById('scoreCond').addEventListener('change', (e) => {
     cond[e.target.name] = e.target.value;
-    findStore.set(cond);
+    findStore.set({ [e.target.name]: e.target.value });
     shown = SCORE_ROWS;
     drawRegions();
     buildRegions();
@@ -5644,7 +5652,7 @@ async function viewCompare(parts, id) {
     <section class="card"><div class="pf-grid">
       <label class="pf-field"><span>비교할 면적대 (전용)</span><select id="cmpBand">${Fd.BANDS.map((b) => `<option value="${b.id}" ${b.id === cur.band ? 'selected' : ''}>${bandName(b.id)}</option>`).join('')}</select></label>
       <label class="pf-field"><span>후보 더하기 (${cur.items.length} / ${Cp.MAX})</span><select id="cmpPick" ${full || !picks.length ? 'disabled' : ''}><option value="">${full ? `${Cp.MAX}곳을 모두 골랐어요` : picks.length ? '관심단지·메모한 단지에서 고르기' : '고를 관심단지가 없어요'}</option>${group('관심단지')}${group('메모를 쓴 단지')}</select></label>
-    </div><p class="muted pf-fine">단지 화면, <a href="#/find">단지 찾기</a>, <a href="#/score">내 점수</a>의 '+ 비교' 버튼으로도 담을 수 있어요.</p>
+    </div><p class="muted pf-fine">단지 화면, <a href="#/find/sale">단지 찾기</a>, <a href="#/score">내 점수</a>의 '+ 비교' 버튼으로도 담을 수 있어요.</p>
     ${why && cols.length ? `<p class="find-need">${why} <a href="#/me">내 조건 넣기 →</a></p>` : ''}</section>
     ${cols.length ? `<div class="card table-wrap cmp-wrap" tabindex="0" role="region" aria-label="후보 비교표"><table class="cmp" style="--n:${cols.length}"><thead><tr><th></th>${cols.map(head).join('')}</tr></thead>
       <tbody>${ROWS.map(([label, fn]) => `<tr><th scope="row">${label}</th>${cols.map((c) => cell(c, fn)).join('')}</tr>`).join('')}</tbody>

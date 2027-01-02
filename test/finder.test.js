@@ -30,7 +30,7 @@ test('summarize: 기간 밖 거래와 직거래를 빼고 면적대별로 묶는
   ], FROM);
   assert.deepEqual(rows, [['가동', '나아파트', 2005, '1-2', [
     ['59', '59.9', [184, 60000]],
-    ['84', '84.97', [0, 79000, 30, 81000, 39, 80000]],
+    ['84', '84.97', [0, 79000, 30, 81000, 39, 80000], ['84.5', '84.97'], [0, 1, 1]],
   ]]]);
 });
 
@@ -140,4 +140,11 @@ test('전세 찾기: 가능한 최대 보증금과 같은 계약까지 센다', 
   const d = F.file({ 11680: F.summarize(F.newJeonse([rent({ deposit: top }), rent({ deposit: top + 100 })], FROM), FROM) }, { from: FROM, partial: '202612' });
   const r = find(d, top);
   assert.deepEqual([r.total, r.under, r.items[0].midUnder], [2, 1, top]);
+});
+
+test('search: areaUnder는 상한 이하 거래에서만 고른다', () => {
+  const d = data([trade({ area: 65, price: 25000 }), trade({ area: 59, price: 40000 }), trade({ area: 59, price: 41000 })]);
+  const x = find(d, 30000, '59').items[0];
+  assert.deepEqual([x.area, x.areaUnder, x.midUnder], ['59', '65', 25000]);
+  assert.equal(find(d, 50000, '59').items[0].areaUnder, '59');
 });
