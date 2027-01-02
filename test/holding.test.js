@@ -41,6 +41,7 @@ test('단지 찾기: 지번과 면적(0.02㎡ 안에서 가장 가까운 것)', 
   assert.equal(H.find(places, '중계동', '1', '84.92').mid, 7);
   assert.equal(H.find(places, '중계동', '1', '84.89').mid, 2);
   assert.equal(H.find(places, '중계동', '1', '84.95'), null);
+  assert.equal(H.find(places, '중계동', '1', '84.91'), null); // 양쪽이 똑같이 가깝고 값이 다르다
   assert.equal(H.find(places, '중계동', '2', '84.9'), null);
   assert.equal(H.find(places, '중계동', '', '84.9'), null);
   assert.equal(H.find(null, '중계동', '1', '84.9'), null);

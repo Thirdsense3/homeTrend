@@ -2798,6 +2798,7 @@ function nearbyCard(code, key, apt, dev, st, co, rn) {
 
 // ---------- 단지 상세: 공시가격과 보유세 (로드맵 32번, 계산은 lib/holding.js) ----------
 const OFFICIAL_SITE = 'https://www.realtyprice.kr/';
+const fmtTax = (v) => (v > 0 && v < 1 ? '1만 원 미만' : `${fmtMan(v)} 원`);
 // 보유세는 집을 가진 사람이 내는 돈이라 매매 보기에만 둔다. price: 이 면적의 최근 시세(만원), 없으면 null
 function holdingCard(of, apt, area, price) {
   const box = document.getElementById('holdingCard');
@@ -2818,18 +2819,20 @@ function holdingCard(of, apt, area, price) {
   ];
   box.innerHTML = `<div class="card">${title}
     <div class="kpis hold-kpis">
-      <div class="kpi"><div class="label">한 해 보유세 (1주택자)</div><div class="value num">약 ${fmtMan(t.total)} 원</div><div class="hint">한 달에 약 ${fmtMan(t.total / 12)} 원${price ? ` · 최근 시세의 ${fmtPct(t.total / price, 2)}` : ''}</div></div>
+      <div class="kpi"><div class="label">한 해 보유세 (1주택 단독명의)</div><div class="value num">약 ${fmtMan(t.total)} 원</div><div class="hint">한 달에 약 ${fmtMan(t.total / 12)} 원${price ? ` · 최근 시세의 ${fmtPct(t.total / price, 2)}` : ''}</div></div>
       <div class="kpi"><div class="label">${of.year}년 공시가격 (중간값)</div><div class="value num">${fmtEok(x.mid)}</div><div class="hint">${x.min < x.max ? `${fmtEok(x.min)} ~ ${fmtEok(x.max)} · ` : ''}${x.n.toLocaleString()}세대${x.prev ? `<br>지난해보다 ${delta(x.mid / x.prev - 1)}` : ''}</div></div>
       ${price ? `<div class="kpi"><div class="label">최근 시세 대비 공시가격</div><div class="value num">${fmtPct(x.mid / price, 0)}</div><div class="hint">정부는 1월 1일 시세의 평균 69%로 매겨요</div></div>` : ''}
     </div>
     <details class="hold-more"><summary>세금 나눠 보기</summary>
-      <table><thead><tr><th class="l">세금</th><th>금액</th><th class="l">기준</th></tr></thead><tbody>${rows.map(([l, v, why]) => `<tr><td class="l">${l}</td><td class="num">${fmtMan(v)} 원</td><td class="l muted">${why}</td></tr>`).join('')}</tbody></table>
+      <table><thead><tr><th class="l">세금</th><th>금액</th><th class="l">기준</th></tr></thead><tbody>${rows.map(([l, v, why]) => `<tr><td class="l">${l}</td><td class="num">${fmtTax(v)}</td><td class="l muted">${why}</td></tr>`).join('')}</tbody></table>
       <ul class="pf-notes muted">
         ${x.prev ? '' : '<li>같은 집의 지난해 공시가격을 찾지 못해, 세금이 한꺼번에 오르지 않게 막는 상한을 넣지 못했어요. 실제 세금은 더 적을 수 있어요.</li>'}
         <li>건물값으로 매기는 지역자원시설세, 나이나 보유 기간에 따른 종합부동산세 할인, 지역별 감면은 넣지 않았어요.</li>
+        <li>2023년까지 재산세가 나온 집은 한 해에 오르는 세금을 더 좁게 막는 규정이 2028년까지 남아 있어요. 재작년 공시가격까지 필요해 넣지 못했고, 실제 세금은 이보다 적을 수 있어요.</li>
+        ${t.comprehensive ? '<li>부부 공동명의면 종합부동산세가 줄거나 없을 수 있어요.</li>' : ''}
         <li>세금 규칙은 ${fmtDate(H.RULES.asOf)}에 ${outLink(H.RULES.sources.property, '지방세법 시행령')}과 ${outLink(H.RULES.sources.comprehensive, '종합부동산세법')} 원문으로 확인했어요.</li>
       </ul></details>
-    <p class="muted tv-note">집 한 채를 갖고 직접 산다고 보고 ${of.year}년 세금 규칙으로 계산한 참고값이에요. 공시가격은 ${of.year}년 1월 1일 기준이고 층과 동에 따라 달라요. ${of.year + 1}년 세금은 공시가격과 규칙이 정해지지 않아 계산하지 않았어요. 자료 ${outLink(of.source, '국토교통부 주택 공시가격')}</p>
+    <p class="muted tv-note">집 한 채를 혼자 이름으로 갖고 직접 산다고 보고 ${of.year}년 세금 규칙으로 계산한 참고값이에요. 공시가격은 ${of.year}년 1월 1일 기준이고 층과 동에 따라 달라요. ${of.year + 1}년 세금은 공시가격과 규칙이 정해지지 않아 계산하지 않았어요. 자료 ${outLink(of.source, '국토교통부 주택 공시가격')}</p>
   </div>`;
 }
 
@@ -5907,7 +5910,7 @@ async function viewCompare(parts, id) {
       <li><b>지난 거래이며, 지금 살 수 있는 매물의 가격이 아니에요.</b> 최근 가격은 ${fmtDate(finder.from)} 뒤(최근 ${finder.months}개월과 이번 달) 같은 면적 매매의 중간값이에요. 직거래와 일괄 거래는 뺐어요. *는 신고가 끝나지 않은 이번 달 계약이에요.</li>
       <li>필요 현금·대출·월 부담은 최근 가격으로 산다고 보고 계산했어요. 대출 금리 ${rate}% (${rateFrom}). 참고값이며 실제 한도·금리는 금융기관 심사로 정해져요. 규칙 기준일 ${fmtDate(Ln.RULES.asOf)}</li>
       <li>전세가율은 같은 기간, 같은 면적의 전세와 매매 중간값을 나눈 값이에요. 내 점수는 면적대 전체로 계산해 숫자가 조금 다를 수 있어요. 점수는 앞으로의 가격을 뜻하지 않아요.</li>
-      <li>공시가격은 ${window.Holding.RULES.year}년 같은 면적의 중간값이고, 보유세는 집 한 채를 갖고 직접 산다고 보고 ${window.Holding.RULES.year}년 규칙으로 계산한 참고값이에요. 지역자원시설세와 나이·보유 기간 할인은 넣지 않았어요. 자료 ${outLink('https://www.data.go.kr/data/3073746/fileData.do', '국토교통부 주택 공시가격')}</li>
+      <li>공시가격은 ${window.Holding.RULES.year}년 같은 면적의 중간값이고, 보유세는 집 한 채를 혼자 이름으로 갖고 직접 산다고 보고 ${window.Holding.RULES.year}년 규칙으로 계산한 참고값이에요. 지역자원시설세, 나이·보유 기간 할인, 오래된 집에 남아 있는 재산세 상한은 넣지 않아 실제와 다를 수 있어요. 자료 ${outLink('https://www.data.go.kr/data/3073746/fileData.do', '국토교통부 주택 공시가격')}</li>
       <li>거리는 단지 중심에서 잰 직선거리예요. 위치를 모르는 새 역은 빠져요. ${supply ? `입주 물량은 임대를 포함한 추정치예요 (${fmtDate(supply.asOf)} 기준). ` : ''}위치 자료 ${outLink('https://www.openstreetmap.org/copyright', '© OpenStreetMap contributors')}, ${outLink('https://docs.overturemaps.org/attribution/', 'Overture Maps')}</li>
     </ul>` : '<p class="card muted">아직 담은 후보가 없어요. 2~4곳을 담으면 가격, 필요 현금, 대출, 호재, 임장 메모를 나란히 볼 수 있어요.</p>'}
     ${others.length ? `<section class="card"><h2>메모를 쓴 다른 단지</h2><ul class="pf-notes">${others.map((m) => `<li><a href="#/a/${m.code}/${encodeURIComponent(m.key)}">${esc(m.key.split('|').slice(1).join('|'))}</a> <span class="muted">${esc(regionShort(m.code))} · ${fmtLocalTime(m.memo.updated)}</span></li>`).join('')}</ul></section>` : ''}`;

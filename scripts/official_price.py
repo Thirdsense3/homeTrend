@@ -5,13 +5,13 @@
   3. python3 scripts/official_price.py --now 올해.zip --before 지난해.zip --regions dist/data/region --updated 포털수정일(YYYY-MM-DD)
 
 자료: 국토교통부 '주택 공시가격 정보' (이용허락범위 제한 없음). 호별 가격을 동+지번+전용면적으로 묶어 최저·중간·최고만 남긴다.
-지난해 가격은 같은 호(지번·동·호·면적)를 찾은 것만 중간값으로 적는다. 재산세 과세표준상한과 종부세 세부담상한 계산에 쓴다.
+지난해 가격은 같은 호(지번·단지코드·동·호·면적)를 찾은 것만 중간값으로 적는다. 재산세 과세표준상한과 종부세 세부담상한 계산에 쓴다.
 """
 import argparse, collections, csv, glob, io, json, os, re, statistics, zipfile
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 SOURCE = 'https://www.data.go.kr/data/3073746/fileData.do'
-HEAD = ['기준연도', '기준월', '법정동코드', '도로명주소', '시도', '시군구', '읍면', '동리', '특수지코드', '본번', '부번', '특수지명', '단지명', '동명', '호명', '전용면적', '공시가격']
+HEAD = ['기준연도', '기준월', '법정동코드', '도로명주소', '시도', '시군구', '읍면', '동리', '특수지코드', '본번', '부번', '특수지명', '단지명', '동명', '호명', '전용면적', '공시가격', '단지코드']
 # 화성시는 2026년에 구가 생겼지만 파일은 옛 코드다. 네 구 중 그 동·지번의 단지가 있는 곳에 붙인다
 OLD_CODES = {'41590': ['41591', '41593', '41595', '41597']}
 # 파일이 나온 뒤 이름이 바뀐 동. 옛 이름으로 못 찾을 때만 새 이름으로 찾는다 (지번과 단지명이 같은 것을 확인, 2027-01-02)
@@ -32,9 +32,10 @@ def rows(path, prefixes):
 
 
 def unit(r):
+    """(지역, '동|지번', 면적×100, 호). 한 지번에 동·호가 같은 다른 단지가 있어(드물다) 호는 단지코드까지 본다"""
     dong = f'{r[6]} {r[7]}'.strip()
     jibun = ('산' if r[8] == '1' else '') + r[9] + (f'-{r[10]}' if r[10] not in ('', '0') else '')
-    return r[2][:5], f'{dong}|{jibun}', round(float(r[15]) * 100), (r[13], r[14])
+    return r[2][:5], f'{dong}|{jibun}', round(float(r[15]) * 100), (r[17], r[13], r[14])
 
 
 def listing(folder):
@@ -67,7 +68,9 @@ def main():
             dong, jibun = place.split('|')
             places = [place] + ([f'{RENAMED[code, dong]}|{jibun}'] if (code, dong) in RENAMED else [])
             code, place = next(((c, p) for p in places for c in OLD_CODES.get(code, [code]) if p in want.get(c, ())), (None, None))
-            if code: out[(code, place, area, ho)] = int(r[16]) / 10000  # 만원
+            if not code: continue
+            price = int(r[16]) / 10000  # 만원
+            if out.setdefault((code, place, area, ho), price) != price: raise SystemExit(f'같은 호에 다른 가격이 있습니다: {code} {place} {ho}')
         if len(years) != 1: raise SystemExit(f'기준연도가 하나가 아닙니다: {years}')
         return int(years.pop()), out
 
