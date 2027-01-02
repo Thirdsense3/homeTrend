@@ -1998,10 +1998,10 @@ function drawIndex(group, regions, id) {
   say('지역 비교 차트를 그렸어요.');
   const mid = all ? A.rebaseMedian(regions.filter((r) => state.overview[r.code].series).map((r) => idxPoints(r.code)), res.yms) : null;
   const midName = `${group} 중간값`;
-  const out = [...failed, ...res.skipped];
+  const names = (cs) => cs.map((c) => esc(regionShort(c))).join('·');
   const picked = state.idx.codes || regionLikes.list().length || mineList().length; // 직접 골랐거나 내 지역에서 온 것
   body.innerHTML = `<div class="chart-box"><canvas id="idxChart" role="img" aria-label="${esc(`${fmtYm(res.yms[0])}을 100으로 본 ${res.lines.map((l) => `${regionShort(l.code)} ${l.values.at(-1)}`).join(', ')}`)}"></canvas></div>
-    <p class="muted tv-note">${fmtYm(res.yms[0])} 가격을 100으로 맞췄어요. 110이면 10% 오른 거예요.${mid ? ` 점선은 ${group} ${mid.n}개 지역의 중간값(${delta(mid.values.at(-1) / 100 - 1)})이에요.` : ''}${picked ? '' : ` 최근 3개월 동안 가장 많이 오른 ${codes.length}곳을 먼저 보여 줘요.`}${out.length ? ` ${out.map((c) => esc(regionShort(c))).join('·')}: 자료가 모자라 뺐어요.` : ''}</p>`;
+    <p class="muted tv-note">${fmtYm(res.yms[0])} 가격을 100으로 맞췄어요. 110이면 10% 오른 거예요.${mid ? ` 점선은 ${group} ${mid.n}개 지역의 중간값(${delta(mid.values.at(-1) / 100 - 1)})이에요.` : ''}${picked ? '' : ` 최근 3개월 변화율이 높은 ${codes.length}곳을 먼저 보여 줘요.`}${failed.length ? ` ${names(failed)}: 불러오지 못했어요. 새로고침해 주세요.` : ''}${res.skipped.length ? ` ${names(res.skipped)}: 자료가 모자라 뺐어요.` : ''}</p>`;
   const muted = css('--muted');
   const name = (c) => regionShort(c);
   const lines = res.lines.map((l) => ({ label: name(l.code), data: l.values, borderColor: color(l.code), backgroundColor: color(l.code), borderWidth: 2, pointRadius: 0, tension: 0.25, spanGaps: true }));

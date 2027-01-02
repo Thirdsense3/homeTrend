@@ -648,6 +648,7 @@ ul.changes a { color: var(--series-1); text-decoration: none; }
   #rebLead { min-height: 40px; }
   #idxBody { min-height: 390px; }
   #idxCard .idx-pick { margin-bottom: 0; }
+  #idxChips:empty { min-height: 94px; } /* 지역 버튼 두 줄 자리 */
   #idxCard .seg button, #idxCard .chips button, #idxCard select { min-height: 44px; }
 }
 #idxAdd { font: inherit; font-size: 13px; color: var(--ink); background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; max-width: 160px; }
