@@ -2,7 +2,7 @@ require('./lib/env');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { getRange, cachedRange, cachedMonth, monthRange, currentYm, mode } = require('./lib/data');
+const { getRange, cachedRange, cachedMonth, lacksLease, monthRange, currentYm, mode } = require('./lib/data');
 const an = require('./lib/analyze');
 const { pack } = require('./lib/pack');
 const { getMacro } = require('./lib/ecos');
@@ -28,6 +28,7 @@ let rebCache = null;
 let rebLoading = null;
 let searchCache = null;
 let finderCache = null;
+let finderJeonseCache = null;
 let scoreCache = null;
 
 const routes = [
@@ -95,6 +96,21 @@ const routes = [
     }
     const data = finder.file(out, { from, partial: currentYm(), missing });
     if (!missing.length) finderCache = { at: Date.now(), data }; // 아직 안 받은 지역이 있으면 다음 요청에서 다시 읽는다
+    return data;
+  }],
+
+  // 전세 찾기 요약 (로드맵 30번). 계약 구분 없이 받아 둔 달은 신규를 가릴 수 없어 받지 않은 달처럼 누락으로 본다
+  [/^\/api\/finder-jeonse$/, async () => {
+    if (finderJeonseCache && Date.now() - finderJeonseCache.at < 60 * 60 * 1000) return finderJeonseCache.data;
+    const yms = [...monthRange(finder.MONTHS), currentYm()], from = finder.fromDate(yms.slice(0, -1)), out = {}, missing = [];
+    for (const r of regions) {
+      const months = await Promise.all(yms.map((ym) => cachedMonth('rent', r.code, ym)));
+      if (months.some((m, i) => !m || lacksLease(yms[i], m))) missing.push(r.code);
+      const rents = an.linkRents(r.code, months.flatMap((m) => m || []), (await cachedRange('trade', r.code, 36)).rows);
+      out[r.code] = finder.summarize(finder.newJeonse(rents, from), from);
+    }
+    const data = finder.file(out, { from, partial: currentYm(), missing });
+    if (!missing.length) finderJeonseCache = { at: Date.now(), data };
     return data;
   }],
 

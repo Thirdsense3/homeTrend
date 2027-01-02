@@ -516,6 +516,9 @@ ul.changes a { color: var(--series-1); text-decoration: none; }
 }
 
 /* 내 돈으로 살 수 있는 단지 찾기 (로드맵 24번) */
+.find-deal { margin: 0 0 12px; }
+.find-notes { margin: 16px 0 8px; }
+.find-notes > summary { cursor: pointer; padding: 6px 0; }
 .find-kpis { margin: 16px 0 0; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); }
 .find-need { font-size: 14px; margin: 12px 0 0; }
 .find-need a, .find-links a, .pf-fine a, .pf-top a, .find-items td.l a { color: var(--series-1); }
@@ -534,6 +537,8 @@ ul.changes a { color: var(--series-1); text-decoration: none; }
 .find-items:empty { display: none; }
 .find-items td { vertical-align: top; }
 .find-sub { font-size: 12px; font-weight: 400; }
+.find-sub a, .find-need a, .pf-fine a { white-space: nowrap; }
+.find-items .star { min-width: 32px; min-height: 32px; }
 .find-links { margin: 8px 0 0; }
 @media (max-width: 720px) {
   .find-region > summary { grid-template-columns: minmax(0, 1fr); }
