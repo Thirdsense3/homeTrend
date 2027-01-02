@@ -297,7 +297,7 @@ const volBase = (ind) => `${ind?.volLongN ?? 36}개월 중위`;
 const PHASE_RULE = '가격은 3개월 변화 ±1.5%, 거래량은 최근 3개월 월평균 ÷ 과거 최대 36개월(조회 기간이 짧으면 그만큼)의 월 거래량 중위값 ±15%를 넘을 때 방향이 있다고 봐요.';
 const phaseTitle = (p) => `${A.isCycle(p.id) ? `${p.id}국면 ` : ''}${p.name}`;
 const phaseTone = (p) => (/가격↑/.test(p.desc) ? 'tone-up' : /가격↓/.test(p.desc) ? 'tone-down' : 'tone-flat');
-const phaseChip = (p) => (p ? `<span class="phase ${phaseTone(p)}" title="${esc(`${p.note}. ${PHASE_RULE}`)}"><b>${esc(phaseTitle(p))}</b><span class="muted">${esc(p.desc)}</span></span>` : '<span class="muted">–</span>');
+const phaseChip = (p) => (p ? `<span class="phase" title="${esc(`${p.note}. ${PHASE_RULE}`)}"><b>${esc(phaseTitle(p))}</b><span class="muted">${esc(p.desc)}</span></span>` : '<span class="muted">–</span>');
 
 // 관심단지 (브라우저 저장). checked: 마지막으로 확인한 데이터 빌드 번호(meta.buildNo)
 // → 그 뒤 빌드에서 처음 확인된 거래를 '새로 확인된 거래'로 표시한다 (계약일이 지난 거래가 늦게 신고돼도 잡힌다)
@@ -4673,7 +4673,7 @@ function profileCalc(Ln, Pf, getProfile) {
       <div class="kpis">
         <div class="kpi"><div class="label">빌릴 수 있는 돈</div><div class="value num">${fmtEok(r.loan)}</div><div class="hint">집값의 ${pct(r.loan / r.price)}</div></div>
         <div class="kpi"><div class="label">내 돈으로 낼 금액</div><div class="value num">${fmtEok(r.need)}</div><div class="hint">집값 − 대출 + 세금·중개·등기 비용 ${fmtEok(r.costs)}</div></div>
-        <div class="kpi"><div class="label">${left == null || left >= 0 ? '사고 남는 돈' : '모자란 돈'}</div><div class="value num ${left == null ? '' : left >= 0 ? 'down' : 'up'}">${left == null ? '–' : fmtEok(Math.abs(left))}</div><div class="hint">${left == null ? '가진 돈을 넣어 주세요' : `가진 돈 ${fmtEok(s.funds)} 기준`}</div></div>
+        <div class="kpi"><div class="label">${left == null || left >= 0 ? '사고 남는 돈' : '모자란 돈'}</div><div class="value num ${left < 0 ? 'up' : ''}">${left == null ? '–' : fmtEok(Math.abs(left))}</div><div class="hint">${left == null ? '가진 돈을 넣어 주세요' : `가진 돈 ${fmtEok(s.funds)} 기준`}</div></div>
         <div class="kpi"><div class="label">${input.repay === 'principal' ? '첫 달 갚는 돈' : '매달 갚는 돈'}</div><div class="value num">${fmtMan(r.pay)}</div><div class="hint">${input.repay === 'principal' ? `조금씩 줄어 마지막 달 ${fmtMan(r.payLast)}` : `${r.term}년 동안 같은 금액`} · 연 ${rate()}%</div></div>
       </div>
       ${top != null ? `<p class="pf-top">${r.incomeMissing ? '소득 기준을 빼고 계산하면, ' : ''}이 지역에서 가진 돈으로 살 수 있는 가장 비싼 집은 <b>${fmtWon(top)}</b> 정도예요. <a href="#/find/sale">이 돈으로 살 수 있는 단지 찾기 →</a></p>` : ''}
@@ -5234,7 +5234,7 @@ async function viewFind(id) {
   const isPart = (date) => date.slice(0, 7).replace('-', '') === data.partial;
   const inScope = () => state.meta.regions.filter((r) => input.scope === 'all' || r.group === input.scope);
   const word = () => (typed() ? (J ? '넣은 보증금' : '예산') : J ? '가능 보증금' : '가능가'); // 무엇을 기준으로 찾는지
-  const signed = (v) => (v == null ? '–' : `<span class="${v >= 0 ? 'down' : 'up'}">${v >= 0 ? fmtEok(v) : `${fmtEok(-v)} 부족`}</span>`);
+  const signed = (v) => (v == null ? '–' : `<span class="${v >= 0 ? '' : 'up'}">${v >= 0 ? fmtEok(v) : `${fmtEok(-v)} 부족`}</span>`);
   const range = (a, b) => (a === b ? fmtEok(a) : `${fmtEok(a)} ~ ${fmtEok(b)}`);
   const short = (name) => name.replace(/ \(.+\)/, '');
 
