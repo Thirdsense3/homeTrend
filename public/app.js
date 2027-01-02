@@ -1270,7 +1270,8 @@ function restoreScroll() {
 }
 window.addEventListener('scroll', () => { if (scrollBack == null) visit().y = Math.round(window.scrollY); }, { passive: true });
 // 불러오는 사이에 직접 움직였으면 되돌리지 않는다
-for (const ev of ['wheel', 'touchmove', 'keydown']) window.addEventListener(ev, () => { scrollBack = null; }, { passive: true });
+const SCROLL_KEYS = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Tab'];
+for (const ev of ['wheel', 'touchmove', 'keydown']) window.addEventListener(ev, (e) => { if (ev !== 'keydown' || SCROLL_KEYS.includes(e.key)) scrollBack = null; }, { passive: true });
 window.addEventListener('pagehide', () => { try { sessionStorage.setItem(VISIT_KEY, JSON.stringify(Object.fromEntries(Object.entries(visits).slice(-50)))); } catch (_) { /* 저장 불가 */ } });
 window.addEventListener('hashchange', () => { enterEntry(); window.scrollTo(0, 0); route(); });
 

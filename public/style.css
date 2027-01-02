@@ -288,7 +288,7 @@ body.busy .top::after {
 }
 .tip:hover:not(.hush)::after, .tip.open::after { display: block; }
 @media (hover: none), (max-width: 720px) {
-  .tip:hover::after { display: none; }
+  .tip:hover:not(.hush, .open)::after { display: none; }
   .tip.open::after { display: block; position: fixed; top: auto; left: 12px; right: 12px; bottom: 12px; max-width: none; width: auto; font-size: 14px; }
 }
 
