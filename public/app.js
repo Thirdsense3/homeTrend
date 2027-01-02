@@ -266,11 +266,11 @@ const tip = (text) => `<button type="button" class="tip" aria-label="설명 보�
 document.addEventListener('click', (e) => {
   const t = e.target.closest('.tip');
   document.querySelectorAll('.tip.open').forEach((x) => x !== t && x.classList.remove('open'));
-  if (t) t.classList.toggle('open');
+  if (t) { t.classList.remove('hush'); t.classList.toggle('open'); }
 });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('.tip.open').forEach((x) => x.classList.remove('open')); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('.tip.open, .tip:hover').forEach((x) => { x.classList.remove('open'); x.classList.add('hush'); x.addEventListener('pointerleave', () => x.classList.remove('hush'), { once: true }); }); });
 // 화면을 열지 못했을 때: 무엇이 안 됐는지와 다음에 할 수 있는 일을 함께 보인다
-const failCard = (msg) => `<div class="card" role="alert"><p class="err" style="margin:0 0 12px">${esc(msg)}</p><div class="row"><button type="button" class="btn" data-reload>다시 불러오기</button><a href="#/">시세 화면으로 가기</a></div></div>`;
+const failCard = (msg, title = '화면을 열지 못했어요') => `<h1>${esc(title)}</h1><div class="card" role="alert"><p class="err" style="margin:0 0 12px">${esc(msg)}</p><div class="row"><button type="button" class="btn" data-reload>다시 불러오기</button><a href="#/">시세 화면으로 가기</a></div></div>`;
 document.addEventListener('click', (e) => { if (e.target.closest('[data-reload]')) location.reload(); });
 // 주제 조사: 마지막 한글 글자에 받침이 있으면 '은', 없으면 '는' (양평군은 / 강남구는)
 function topic(word) {
@@ -1254,24 +1254,24 @@ function setTitle() {
   const name = h ? h.textContent.replace(/\s+/g, ' ').trim() : '';
   document.title = name ? `${name} · homeTrend` : BASE_TITLE;
 }
-// 뒤로·앞으로 가면 보던 위치로 돌아간다. 방문 기록마다 번호를 붙이고, 번호가 있는 기록으로 오면 그 위치를 되살린다
-const SCROLL_KEY = 'homeTrend.scroll';
-const scrolls = (() => { try { return JSON.parse(sessionStorage.getItem(SCROLL_KEY)) || {}; } catch (_) { return {}; } })();
-let scrollBack = null, scrollReady = false;
+// 뒤로·앞으로 가면 보던 위치로 돌아간다. 방문 기록마다 번호를 붙이고, 그 번호로 위치와 펼친 목록을 적어 둔다 (이 탭의 sessionStorage에만)
+const VISIT_KEY = 'homeTrend.visits';
+const visits = (() => { try { return JSON.parse(sessionStorage.getItem(VISIT_KEY)) || {}; } catch (_) { return {}; } })();
+let scrollBack = null; // 되살릴 위치. 되살리기 전에는 스크롤을 적지 않는다
 history.scrollRestoration = 'manual';
-const scrollId = () => history.state?.ht;
+const visit = () => (visits[history.state?.ht] ||= {});
 function enterEntry() {
-  scrollReady = false; // 새 화면을 다 그리기 전의 스크롤은 적지 않는다
-  scrollBack = scrolls[scrollId()] ?? null;
-  if (!scrollId()) history.replaceState({ ht: `${Date.now()}` }, '');
+  if (!history.state?.ht) history.replaceState({ ht: `v${Date.now()}` }, '');
+  scrollBack = visit().y || null;
 }
 function restoreScroll() {
   if (scrollBack != null) window.scrollTo(0, scrollBack);
   scrollBack = null;
-  scrollReady = true;
 }
-window.addEventListener('scroll', () => { if (scrollReady && scrollId()) scrolls[scrollId()] = Math.round(window.scrollY); }, { passive: true });
-window.addEventListener('pagehide', () => { try { sessionStorage.setItem(SCROLL_KEY, JSON.stringify(Object.fromEntries(Object.entries(scrolls).slice(-50)))); } catch (_) { /* 저장 불가 */ } });
+window.addEventListener('scroll', () => { if (scrollBack == null) visit().y = Math.round(window.scrollY); }, { passive: true });
+// 불러오는 사이에 직접 움직였으면 되돌리지 않는다
+for (const ev of ['wheel', 'touchmove', 'keydown']) window.addEventListener(ev, () => { scrollBack = null; }, { passive: true });
+window.addEventListener('pagehide', () => { try { sessionStorage.setItem(VISIT_KEY, JSON.stringify(Object.fromEntries(Object.entries(visits).slice(-50)))); } catch (_) { /* 저장 불가 */ } });
 window.addEventListener('hashchange', () => { enterEntry(); window.scrollTo(0, 0); route(); });
 
 // ---------- 테마: 자동(시스템) / 라이트 / 다크 ----------
@@ -2577,7 +2577,9 @@ async function viewRegion(code, id) {
   Promise.all([getDevelopments(), getRenewal()]).then(([dev, rn]) => { if (!isStale(id)) devCard(code, region, dev, rn); });
 
   const thead = app.querySelector('#aptTable thead'), tbody = app.querySelector('#aptTable tbody'), q = document.getElementById('q'), more = document.getElementById('aptMore');
-  let shown = APT_ROWS;
+  const kept = visit(); // 뒤로 돌아왔을 때 펼친 만큼과 검색어를 되살린다
+  let shown = kept.rows || APT_ROWS;
+  q.value = kept.q || '';
   let watched = new Set();
   const cols = [...(J ? APT_J_COLS : APT_COLS), ['star', '', null, (r) => `<button class="star ${watched.has(r.key) ? 'on' : ''}" data-key="${esc(r.key)}" title="관심단지에 좋아요 (이 브라우저에 저장)">★</button>`]];
   const render = () => {
@@ -2594,8 +2596,8 @@ async function viewRegion(code, id) {
     document.getElementById('aptPartialNote').hidden = !d.apartments.some((r) => r.partialCount);
     bindSort(app, 'apts', render);
   };
-  q.addEventListener('input', () => { shown = APT_ROWS; render(); });
-  more.addEventListener('click', () => { shown += APT_ROWS_MORE; render(); });
+  q.addEventListener('input', () => { shown = kept.rows = APT_ROWS; kept.q = q.value; render(); });
+  more.addEventListener('click', () => { shown = kept.rows = shown + APT_ROWS_MORE; render(); });
   tbody.addEventListener('click', (e) => {
     const star = e.target.closest('.star');
     if (star) {
@@ -3210,7 +3212,7 @@ async function viewPolicy(code, id) {
   showLoading(`<h1>정책 타임라인</h1>${skeleton()}`);
   const data = await getPolicies();
   if (isStale(id)) return;
-  if (!data) { app.innerHTML = `<h1>정책 타임라인</h1>${failCard('정책 자료를 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.')}`; return; }
+  if (!data) { app.innerHTML = failCard('정책 자료를 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.', '정책 타임라인'); return; }
   const all = (region ? policyFor(code) : data.items).slice().sort((a, b) => b.announced.localeCompare(a.announced) || a.id.localeCompare(b.id));
   // 내 지역: 좋아요한 지역과 관심단지·비교 후보가 있는 지역 (로드맵 18번). 지역을 고른 화면에는 필요 없다
   const mineNow = () => (region ? [] : [...new Set([...regionLikes.list(), ...mineList().map((x) => x.code)])].filter(regionOf));

@@ -286,7 +286,7 @@ body.busy .top::after {
   background: var(--surface); border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
   color: var(--ink-2); font: 400 13px/1.55 system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif; text-align: left; white-space: normal;
 }
-.tip:hover::after, .tip.open::after { display: block; }
+.tip:hover:not(.hush)::after, .tip.open::after { display: block; }
 @media (hover: none), (max-width: 720px) {
   .tip:hover::after { display: none; }
   .tip.open::after { display: block; position: fixed; top: auto; left: 12px; right: 12px; bottom: 12px; max-width: none; width: auto; font-size: 14px; }
@@ -749,7 +749,8 @@ main:focus { outline: none; }
 .tip, .star, .pop-x { position: relative; }
 .tip::before, .star::after, .pop-x::after { content: ''; position: absolute; inset: 50% auto auto 50%; width: 24px; height: 24px; transform: translate(-50%, -50%); }
 @media (pointer: coarse), (max-width: 720px) {
-  .tip::before, .star::after, .pop-x::after { width: 44px; height: 44px; }
+  .star::after, .pop-x::after { width: 36px; height: 44px; }
+  .tip::before { width: 32px; height: 28px; } /* 이름표 바로 아래 입력칸을 덮지 않을 만큼만 */
   .btn, .seg button, .seg a, select, .pf-input input, input[type="search"], #syncInput, .opts summary, .theme { min-height: 44px; }
   .seg a, .tabs a, .opts summary { display: inline-flex; align-items: center; }
   .tabs a { min-height: 44px; }
