@@ -25,6 +25,7 @@ const finder = require('../lib/finder');
 const score = require('../lib/score');
 const stock = require('../lib/stock');
 const holding = require('../lib/holding');
+const fees = require('../lib/fees');
 const regions = require('../data/regions.json');
 const stations = require('../data/stations.json');
 const coords = require('../data/complex-coords.json');
@@ -81,6 +82,9 @@ function write(rel, data) {
 
   // 단지·면적별 공시가격 (로드맵 32번)
   const officialData = holding.validate(JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'official-prices.json'), 'utf8')), regions);
+
+  // 서울 단지별 관리비(일부 항목)와 주차 (로드맵 38번)
+  const feeData = fees.validate(JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'apt-fees.json'), 'utf8')), regions);
 
   const failures = [];
   let total = 0, bytes = 0;
@@ -146,14 +150,19 @@ function write(rel, data) {
   const olderCovered = {};
   const leaseStale = []; // 계약 구분 없이 받아 둔 전월세 (지역, 월)
   const leaseCount = { 신규: 0, 갱신: 0, '': 0 }; // 최근 6개 완성월 전세의 계약 구분 (빌드 로그)
+  const pubCount = { all: 0, pub: 0 }; // 공공임대로 보이는 전세 (빌드 로그)
   const panels = [];
+  const officialShare = {};
   const finderFrom = finder.fromDate(yms), finderRegions = {}, finderMissing = [], jeonseRegions = {}, jeonseMissing = [], scoreRegions = {}, scoreMissing = [];
   await pool(regions, 2, async (r) => {
     const [tradeMonths, rentMonths] = [await fetchAll('trade', r.code, [...yms, partialYm]), await fetchAll('rent', r.code, [...yms, partialYm])];
     // all: 이번 달 포함 (이력·변화·지역 데이터 파일), trades: 완성된 달까지 (지표·예측). 지표 쪽 실패 판정도 완성된 달만 본다
     const all = tradeMonths.flatMap((m) => m.rows), trades = all.filter((t) => !isPartial(t));
     const older = await olderMonths(r.code), known = [...older.trades, ...all]; // 전세를 대표 단지에 이을지는 브라우저처럼 전체 기간의 매매로 정한다
-    const allRents = an.linkRents(r.code, rentMonths.flatMap((m) => m.rows), known), rents = allRents.filter((t) => !isPartial(t));
+    // 공공임대로 보이는 전세를 받은 기간 전체로 가려 표시한다 (로드맵 37번). 이 아래의 지표·찾기·점수와 지역 파일이 모두 같은 표시를 쓴다
+    const olderRents = an.linkRents(r.code, older.rents, known), marked = finder.markPublic([...olderRents, ...an.linkRents(r.code, rentMonths.flatMap((m) => m.rows), known)], tradeMonths.every((m) => m.ok) ? known : null);
+    const allRents = marked.slice(olderRents.length), rents = allRents.filter((t) => !isPartial(t));
+    for (const t of marked) if (an.isJeonse(t)) { pubCount.all++; if (t.pub) pubCount.pub++; }
     for (const m of rentMonths) if (m.ok && lacksLease(m.ym, m.rows)) leaseStale.push({ code: r.code, ym: m.ym });
     for (const m of rentMonths.slice(-7, -1)) for (const t of m.rows) if (an.isJeonse(t)) leaseCount[t.lease || '']++;
     const failed = failures.some((f) => f.code === r.code && f.ym !== partialYm);
@@ -162,13 +171,15 @@ function write(rel, data) {
     const obs = no ? ledger.observe(prev, tradeMonths, no) : null;
     // 지역 데이터 파일에는 차트용 과거 달을 앞에 붙인다. 화면의 지역 지표는 고른 기간으로 계산하고, 개요 지표는 아래 yms로만 계산한다
     olderCovered[r.code] = older.yms.length;
-    bytes += write(`data/region/${r.code}.json`, pack([...older.yms, ...yms], [...older.trades, ...all], [...an.linkRents(r.code, older.rents, known), ...allRents]));
+    bytes += write(`data/region/${r.code}.json`, pack([...older.yms, ...yms], [...older.trades, ...all], marked));
     search[r.code] = an.searchEntries(trades);
     // 단지 찾기 요약 (로드맵 24번): 최근 6개월 + 이번 달 매매. 일괄 거래는 다른 지표처럼 뺀다
     finderRegions[r.code] = finder.summarize(an.markBulk(all).filter((t) => !t.bulk), finderFrom);
     if (tradeMonths.slice(-finder.MONTHS - 1).some((m) => !m.ok)) finderMissing.push(r.code);
+    // 집값으로 공시가격을 어림할 지역 비율 (로드맵 36번)
+    officialShare[r.code] = holding.share(officialData.regions[r.code], an.markBulk(all), finderFrom);
     // 전세 찾기 요약 (로드맵 30번): 같은 기간의 신규 전세. 계약 구분 없이 받아 둔 달은 신규를 가릴 수 없어 누락으로 본다
-    jeonseRegions[r.code] = finder.summarize(finder.newJeonse(allRents, finderFrom, tradeMonths.every((m) => m.ok) ? all : null), finderFrom);
+    jeonseRegions[r.code] = finder.summarize(finder.newJeonse(allRents, finderFrom), finderFrom);
     if (rentMonths.slice(-finder.MONTHS - 1).some((m) => !m.ok || lacksLease(m.ym, m.rows))) jeonseMissing.push(r.code);
     // 지표(고점·장기 평균 거래량)는 받은 기간 전체로 계산하고, 스파크라인·궤적용 시계열만 잘라 보낸다
     const { series, indicators } = an.regionSummary(yms, trades, rents);
@@ -235,7 +246,8 @@ function write(rel, data) {
     for (const [dong, name] of search[r.code] || []) { listed++; if (coords.regions[r.code]?.[`${dong}|${name}`]) located++; }
   }
   console.log(`단지 좌표: ${located.toLocaleString()}/${listed.toLocaleString()}곳 (${coords.release} 자료), 호재 ${developmentData.items.length}건, 서울 재개발·재건축 ${renewalData.items.length}곳 (${renewalData.asOf} 말)`);
-  for (const r of regions) write(`data/official/${r.code}.json`, holding.publish(officialData, r.code));
+  for (const r of regions) write(`data/official/${r.code}.json`, holding.publish(officialData, r.code, officialShare[r.code]));
+  for (const r of regions) write(`data/fees/${r.code}.json`, fees.publish(feeData, r.code));
   // 이번 달 이전 입주 예정은 뺀다 (이미 입주했거나 미뤄졌을 수 있음)
   write('data/supply.json', supply.publish(supplyData, `${partialYm.slice(0, 4)}-${partialYm.slice(4)}`));
   console.log(`입주 예정: ${supplyData.asOf} 기준, 추적 지역 ${supplyData.kept}행 (그 밖 ${supplyData.dropped}행 제외)`);
@@ -298,6 +310,7 @@ function write(rel, data) {
   fs.copyFileSync(path.join(ROOT, 'lib', 'vault.js'), path.join(DIST, 'vault.js'));
   fs.copyFileSync(path.join(ROOT, 'lib', 'loan.js'), path.join(DIST, 'loan.js'));
   fs.copyFileSync(path.join(ROOT, 'lib', 'holding.js'), path.join(DIST, 'holding.js'));
+  fs.copyFileSync(path.join(ROOT, 'lib', 'fees.js'), path.join(DIST, 'fees.js'));
   fs.copyFileSync(path.join(ROOT, 'lib', 'asking.js'), path.join(DIST, 'asking.js'));
   fs.copyFileSync(path.join(ROOT, 'lib', 'jeonse.js'), path.join(DIST, 'jeonse.js'));
   fs.copyFileSync(path.join(ROOT, 'lib', 'nearby.js'), path.join(DIST, 'nearby.js'));
@@ -315,6 +328,7 @@ function write(rel, data) {
     const covered = Object.values(olderCovered);
     console.log(`과거 자료: 지역별 ${Math.min(...covered)}~${Math.max(...covered)}/${olderYms.length}개월 반영`);
   }
+  if (pubCount.all) console.log(`공공임대로 보이는 전세: ${pubCount.pub.toLocaleString()}/${pubCount.all.toLocaleString()}건 (${(pubCount.pub / pubCount.all * 100).toFixed(1)}%) 시세에서 제외`);
   const leaseTotal = leaseCount.신규 + leaseCount.갱신 + leaseCount[''];
   if (leaseTotal) console.log(`전세 계약 구분 (최근 6개 완성월 ${leaseTotal.toLocaleString()}건): ${Object.entries(leaseCount).map(([k, n]) => `${k || '구분 없음'} ${(n / leaseTotal * 100).toFixed(1)}%`).join(' · ')}`);
   // 계약 구분 채우기 (다음 빌드부터 반영). 모든 지역이 고르게 채워지도록 최근 달부터 받는다. 과거 자료처럼 실패해도 배포에는 영향이 없다

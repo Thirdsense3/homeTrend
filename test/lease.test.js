@@ -130,3 +130,21 @@ test('fetchMonth strict: 전체 건수를 다 받기 전에 빈 페이지가 오
     if (key === undefined) delete process.env.MOLIT_API_KEY; else process.env.MOLIT_API_KEY = key;
   }
 });
+
+test('공공임대로 보이는 전세와 일괄 계약은 시세에서 빼고, 그런 계약만 있는 면적은 남긴다', () => {
+  const A = require('../lib/analyze'), C = require('../lib/compare');
+  const j = (date, deposit, o) => ({ dong: '가동', apt: '나아파트', built: 2005, jibun: '1-2', area: 84.97, floor: 5, date, deposit, monthly: 0, lease: '신규', ...o });
+  const rents = [j('2026-09-01', 60000), j('2026-09-02', 30006, { pub: true }), j('2026-09-03', 30006, { pub: true, area: 59.9 }), ...[...Array(10)].map(() => j('2026-09-05', 20000))];
+  assert.deepEqual(A.marketJeonse(rents).map((r) => r.deposit), [60000]);
+  const d = A.apartmentDetail(['202609', '202610'], [], rents);
+  assert.deepEqual(d.areas.map((a) => [a.area, a.series[0].jeonse, a.series[0].jeonseCount]).sort(), [['59.9', null, 0], ['84.97', 60000, 1]]);
+  assert.equal(A.regionSummary(['202609', '202610'], [], rents).series[0].jeonseCount, 1);
+  const s = C.summarize({ trades: [], rents: rents.slice(0, 2), from: '2026-06-01', band: '84' });
+  assert.deepEqual([s.jeonse.mid, s.jeonse.n], [60000, 1]);
+});
+
+test('pack: 공공임대로 보이는 전세의 순서 번호를 전세 행 기준으로 담는다', () => {
+  const r = { dong: '가동', apt: '나아파트', area: 84.97, floor: 5, date: '2026-09-01', deposit: 30006, monthly: 0 };
+  const p = pack(['202609'], [], [{ ...r, monthly: 30, pub: true }, r, { ...r, pub: true }]); // 월세는 담지 않으므로 번호도 밀린다
+  assert.deepEqual([p.j.length, p.pub], [2, [1]]);
+});

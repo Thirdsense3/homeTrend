@@ -13,6 +13,7 @@ const finder = require('./lib/finder');
 const score = require('./lib/score');
 const stock = require('./lib/stock');
 const holding = require('./lib/holding');
+const fees = require('./lib/fees');
 const developments = require('./lib/developments');
 const renewal = require('./lib/renewal');
 const regions = require('./data/regions.json');
@@ -50,7 +51,7 @@ const routes = [
     // 지표(고점·장기 평균 거래량)는 5년으로 계산하고, 시계열은 최근 25개월만 보낸다
     const months = clampMonths(q.get('months'), 60);
     const [{ yms, rows }, rent] = await Promise.all([getRange('trade', code, months), getRange('rent', code, months)]);
-    const { series, indicators } = an.regionSummary(yms, rows, rent.rows);
+    const { series, indicators } = an.regionSummary(yms, rows, finder.markPublic(an.linkRents(code, rent.rows, rows), rows));
     indicators.candidate = an.candidateScore(indicators, series);
     return { code, series: series.slice(-25).map(({ ym, ma, count, jeonseMa }) => ({ ym, ma, count, jeonseMa })), indicators };
   }],
@@ -103,13 +104,13 @@ const routes = [
   // 전세 찾기 요약 (로드맵 30번). 계약 구분 없이 받아 둔 달은 신규를 가릴 수 없어 받지 않은 달처럼 누락으로 본다
   [/^\/api\/finder-jeonse$/, async () => {
     if (finderJeonseCache && Date.now() - finderJeonseCache.at < 60 * 60 * 1000) return finderJeonseCache.data;
-    const yms = [...monthRange(finder.MONTHS), currentYm()], from = finder.fromDate(yms.slice(0, -1)), out = {}, missing = [], long = [...monthRange(finder.PUB_MONTHS), currentYm()];
+    const yms = [...monthRange(finder.MONTHS), currentYm()], from = finder.fromDate(yms.slice(0, -1)), out = {}, missing = [], long = [...monthRange(finder.MONTHS + finder.PUB_MONTHS), currentYm()];
     for (const r of regions) {
-      // 공공임대로 보이는 계약은 빌드처럼 지난 2년의 전세와 매매로 가린다. 화면에 나오는 기간의 전세가 없을 때만 누락으로 본다
+      // 공공임대로 보이는 계약은 빌드처럼 앞뒤 2년의 전세와 매매로 가린다. 화면에 나오는 기간의 전세가 없을 때만 누락으로 본다
       const [months, sales] = await Promise.all(['rent', 'trade'].map((kind) => Promise.all(long.map((ym) => cachedMonth(kind, r.code, ym)))));
       if (yms.some((ym) => { const m = months[long.indexOf(ym)]; return !m || lacksLease(ym, m); })) missing.push(r.code);
       const rents = an.linkRents(r.code, months.flatMap((m) => m || []), (await cachedRange('trade', r.code, 36)).rows);
-      out[r.code] = finder.summarize(finder.newJeonse(rents, from, sales.every(Boolean) ? sales.flat() : null), from);
+      out[r.code] = finder.summarize(finder.newJeonse(finder.markPublic(rents, sales.every(Boolean) ? sales.flat() : null), from), from);
     }
     const data = finder.file(out, { from, partial: currentYm(), missing, pubMarked: true });
     if (!missing.length) finderJeonseCache = { at: Date.now(), data };
@@ -128,7 +129,7 @@ const routes = [
       ]);
       out[r.code] = { stock: stockData.regions[r.code], ma: [], apts: {} };
       if ([...t, ...j].some((m) => !m)) { missing.push(r.code); continue; }
-      const trades = t.flat(), rents = an.linkRents(r.code, j.flat(), trades);
+      const trades = t.flat(), rents = finder.markPublic(an.linkRents(r.code, j.flat(), trades), trades);
       const found = finder.summarize(an.markBulk([...trades, ...(cur || [])]).filter((x) => !x.bulk), finder.fromDate(yms));
       Object.assign(out[r.code], score.regionRow(an.regionSummary(yms, trades, rents)), { apts: score.aptRows(yms, trades, rents, score.keysOf(found)) });
     }
@@ -156,7 +157,14 @@ const routes = [
   // 단지·면적별 공시가격 (scripts/official_price.py로 만든 파일)
   [/^\/api\/official\/(\d{5})$/, async ([code]) => {
     if (!regionOf(code)) throw notFound();
-    return holding.publish(readData('official-prices.json'), code);
+    const data = readData('official-prices.json'), { rows } = await cachedRange('trade', code, finder.MONTHS + 1);
+    return holding.publish(data, code, holding.share(data.regions[code], an.markBulk(rows), finder.fromDate(monthRange(finder.MONTHS))));
+  }],
+
+  // 서울 단지별 관리비(일부 항목)와 주차 (scripts/apt_fees.py로 만든 파일)
+  [/^\/api\/fees\/(\d{5})$/, async ([code]) => {
+    if (!regionOf(code)) throw notFound();
+    return fees.publish(readData('apt-fees.json'), code);
   }],
 
   // 입주 예정 물량 (data/supply.csv + supply.json). 정책 자료처럼 매번 읽고 검사한다
@@ -171,7 +179,7 @@ const routes = [
     if (!regionOf(code)) throw notFound();
     const months = clampMonths(q.get('months'), 36);
     const [t, r] = await Promise.all([getRange('trade', code, months), getRange('rent', code, months)]);
-    return pack(t.yms, t.rows, r.rows);
+    return pack(t.yms, t.rows, finder.markPublic(an.linkRents(code, r.rows, t.rows), t.rows));
   }],
 ];
 
@@ -183,7 +191,7 @@ function notFound(msg = 'not found') {
 
 function serveStatic(res, pathname) {
   // 분석 모듈은 서버와 브라우저가 같은 파일을 쓴다
-  const shared = ['/analyze.js', '/complexes.js', '/profile.js', '/vault.js', '/loan.js', '/holding.js', '/asking.js', '/jeonse.js', '/finder.js', '/nearby.js', '/score.js', '/memo.js', '/compare.js'].includes(pathname);
+  const shared = ['/analyze.js', '/complexes.js', '/profile.js', '/vault.js', '/loan.js', '/holding.js', '/fees.js', '/asking.js', '/jeonse.js', '/finder.js', '/nearby.js', '/score.js', '/memo.js', '/compare.js'].includes(pathname);
   const file = shared
     ? path.join(__dirname, 'lib', path.basename(pathname))
     : path.normalize(path.join(PUBLIC, pathname === '/' ? 'index.html' : pathname));

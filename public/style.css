@@ -207,6 +207,7 @@ tbody tr.link:hover { background: var(--brand-wash); }
 .tag { display: inline-block; font-size: var(--fs-xs); font-weight: 400; color: var(--muted); border: 1px solid var(--border); border-radius: var(--r-tag); padding: 0 5px; margin-left: 4px; vertical-align: 1px; }
 tr.muted td { color: var(--muted); }
 .tag.new { color: var(--brand-ink); background: var(--brand-wash); border-color: transparent; }
+.tag.off { margin-left: 0; margin-right: 4px; color: var(--ink-2); }
 .tag.high { color: var(--up); border-color: var(--up); }
 
 .links a { white-space: nowrap; margin-right: 12px; font-size: var(--fs-sm); color: var(--brand-ink); }
