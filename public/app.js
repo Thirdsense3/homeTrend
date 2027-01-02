@@ -5040,12 +5040,11 @@ async function viewFind(id) {
 
   const opt = (v, label, cur) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${label}</option>`;
   app.innerHTML = `<h1>${title}</h1>
-    <nav class="seg find-deal" aria-label="매매와 전세 고르기">${[['sale', '살 집'], ['jeonse', '전세']].map(([d, l]) => `<a href="#/find/${d}" ${d === state.deal ? 'class="on" aria-current="page"' : ''}>${l}</a>`).join('')}</nav>
     <p class="pf-private">계산은 <b>이 기기의 브라우저에서만</b> 해요. 여기에 넣은 ${J ? '보증금' : '예산'}은 측정·주소·서버로 보내지 않아요.</p>
     <section class="card"><form id="findForm" class="pf-grid" autocomplete="off">
       <label class="pf-field"><span>면적대 (전용)</span><select name="band">${Fd.BANDS.map((b) => opt(b.id, bandName(b.id), input.band)).join('')}${opt('all', '모든 면적', input.band)}</select></label>
       <label class="pf-field"><span>지역</span><select name="scope">${opt('all', '서울 + 경기', input.scope)}${opt('서울', '서울', input.scope)}${opt('경기', '경기', input.scope)}</select></label>
-      <label class="pf-field"><span>${J ? '보증금' : '예산'} 직접 넣기</span><span class="pf-input"><input type="text" inputmode="numeric" name="budget" value="${typed() ?? ''}" placeholder="비우면 내 조건으로 계산" autocomplete="off" aria-describedby="findEok"><em>만원</em></span><small class="muted" id="findEok" aria-live="polite">${moneyHint()}</small></label>
+      <label class="pf-field"><span>${J ? '찾을 보증금' : '찾을 예산'} (선택)</span><span class="pf-input"><input type="text" inputmode="numeric" name="budget" value="${typed() ?? ''}" placeholder="비우면 내 조건으로 계산" autocomplete="off" aria-describedby="findEok"><em>만원</em></span><small class="muted" id="findEok" aria-live="polite">${moneyHint()}</small></label>
       <label class="pf-field"><span>정렬</span><select name="sort">${FIND_SORTS.map(([v, l]) => opt(v, J ? l.replace('가격', '보증금').replace('거래', '계약') : l, input.sort)).join('')}</select></label>
     </form><div id="findBudget"></div></section>
     <div id="findOut"></div>`;

@@ -760,7 +760,7 @@ Ted 요청: 사람들이 봤을 때 읽기 쉽고 번잡해 보이지 않게. �
   - 크기: 858KB, gzip 278KB. 전세로 이 화면을 열 때만 받는다.
   - 계약 구분 없이 받아 둔 달이 있는 지역은 '일부 달 자료 누락'으로 표시한다.
 - 빌릴 돈과 한 달 이자: 단지의 가능 보증금 이하 계약 중간값 기준. 토지거래허가·규제지역 표시와 비교 담기는 매수용이라 전세에서는 뺀다.
-- 화면 기준 (Ted 지정): [Vercel 웹 인터페이스 가이드](https://vercel.com/design/guidelines), [토스 UX 라이팅](https://toss.im/tossfeed/article/UXwriter-interview), [당근 SEED](https://design.co.kr/article/169523/). 이번에는 매매·전세를 주소에 두어 뒤로 가기가 되게 하고, 말풍선 설명을 입력칸 아래로 옮기고, 계약을 고른 기준은 접어 두었다. 넣은 조건과 금액은 주소에 두지 않는다.
+- 화면 기준 (Ted 지정): [Vercel 웹 인터페이스 가이드](https://vercel.com/design/guidelines), [토스 UX 라이팅](https://toss.im/tossfeed/article/UXwriter-interview), [당근 SEED 기사](https://design.co.kr/article/169523/), [SEED 문서](https://seed-design.io/). 이번에는 매매·전세를 주소에 두어 뒤로 가기가 되게 하고, 말풍선 설명을 입력칸 아래로 옮기고, 매매·전세는 상단의 보기 하나로만 고르고(같은 선택 단추를 겹쳐 두지 않는다), 계약을 고른 기준은 접어 두었다. 넣은 조건과 금액은 주소에 두지 않는다.
 
 ## 후순위
 
