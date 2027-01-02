@@ -1205,7 +1205,7 @@ async function route() {
     const view = parts[0];
     // 단지 찾기는 매매·전세를 주소에 둔다 (뒤로 가기·새로고침). 조건과 금액은 주소에 넣지 않는다
     if (view === 'find') {
-      if (parts[1] !== 'sale' && parts[1] !== 'jeonse') history.replaceState(null, '', `#/find/${state.deal}`);
+      if (parts[1] !== 'sale' && parts[1] !== 'jeonse') history.replaceState(history.state, '', `#/find/${state.deal}`);
       else if (parts[1] !== state.deal) setDeal(parts[1]);
     }
     const group = view === 'g' && parts[1] ? parts[1] : '서울'; // 개요에서 보는 지역 묶음. 상단 탭은 '시세' 하나다
@@ -4242,7 +4242,7 @@ async function viewProfile([preCode, prePrice, preArea, preJeonse, preN, preDate
     history.replaceState(null, '', '#/me');
   } else if (preCode === 'jeonse') { // 전세 찾기에서 금액 없이 넘어온다
     jeonse.set({ on: true });
-    history.replaceState(null, '', '#/me');
+    history.replaceState(history.state, '', '#/me');
   } else if (preCode && regionOf(preCode) && Number(prePrice) > 0) {
     // 전세 시세도 같은 단지·면적 값으로 바꾼다. 넘어온 값이 없으면 이전 단지의 값을 지운다
     const deposit = Math.round(Number(preJeonse)) || null;
