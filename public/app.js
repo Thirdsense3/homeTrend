@@ -1197,7 +1197,7 @@ async function route() {
       const b = document.getElementById('mode');
       b.textContent = live ? '국토부 실거래 데이터' : '데모 데이터 (실제 시세 아님)';
       if (STATIC && state.meta.builtAt) {
-        const t = new Date(state.meta.builtAt);
+        const t = new Date(state.meta.dataAt || state.meta.builtAt); // 화면만 다시 배포해도 자료를 받은 날을 적는다
         b.textContent += ` · ${t.getMonth() + 1}/${t.getDate()} 갱신`;
       }
       b.className = 'badge' + (live ? '' : ' demo'); // 실제 데이터면 상단에는 숨기고 설정 안에만 적는다 (데모는 늘 보인다)

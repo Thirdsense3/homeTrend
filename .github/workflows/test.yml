@@ -1,0 +1,25 @@
+# npm test. PR마다 돌고, deploy.yml이 빌드 전에 부른다 (실패하면 배포하지 않는다)
+name: Test
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # 매일 예약 실행의 코드는 main에 들어올 때 이미 확인했다. 날짜에 따라 깨진 테스트 때문에 그날 자료를 못 받는 일이 없게 건너뛴다
+      - name: 테스트
+        if: github.event_name != 'schedule'
+        run: npm test

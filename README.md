@@ -173,7 +173,18 @@ node scripts/evaluate-candidates.js dist/data 60
 
 ### 배포 (GitHub Pages)
 
-`.github/workflows/deploy.yml`이 매일 04:00(KST)과 main에 push할 때마다 국토부 데이터를 받아 `npm run build`로 정적 사이트를 만들고 Pages에 배포해요.
+`.github/workflows/deploy.yml`이 `npm run build`로 정적 사이트를 만들고 Pages에 배포해요.
+
+| 언제 | 자료 |
+|---|---|
+| 매일 예약 실행(04:00 KST, GitHub 사정에 따라 몇 시간 늦을 수 있어요), 손으로 실행 | 국토부·부동산원·한국은행에서 새로 받아요 |
+| main에 push | 마지막으로 받은 자료로 사이트만 다시 만들어요 (`lib/saved.js`). 자료 서버가 막혀도 배포돼요 |
+
+push 배포도 저장된 자료를 쓸 수 없으면 새로 받아요: 저장된 자료가 아직 없을 때, 달이 바뀌고 첫 예약 실행 전일 때, 새 지역처럼 받아 두지 않은 달이 필요할 때.
+자료를 받는 코드(`lib/molit.js`·`lib/reb.js`·`lib/ecos.js`)를 고쳤거나 자료를 바로 새로 받고 싶으면 손으로 실행해요: `gh workflow run deploy.yml`
+
+PR을 올리거나 main에 push하면 `npm test`가 먼저 돌아요(`.github/workflows/test.yml`). 실패하면 배포하지 않고 이전 사이트를 그대로 둬요.
+
 서버 없이 브라우저가 `data/region/{지역코드}.json`을 받아 직접 계산해요.
 
 - 저장소 Secrets에 `MOLIT_API_KEY`가 필요해요: `grep '^MOLIT_API_KEY=' .env | cut -d= -f2- | gh secret set MOLIT_API_KEY`
