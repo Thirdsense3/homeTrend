@@ -268,7 +268,7 @@ const icon = (name) => `<svg class="ic" aria-hidden="true"><use href="icons.svg#
 // 꼭 필요한 한 줄만 보이고 나머지는 '자세히'로 편다. 링크는 short에 넣지 않는다 (summary 안의 링크는 누르기 어렵다)
 const fold = (short, long) => (long ? `<details class="fold"><summary>${short} </summary><p>${long}</p></details>` : `<p class="muted tv-note">${short}</p>`);
 // ⓘ 설명 말풍선: 데스크톱은 마우스를 올리면, 모바일은 누르면 (아래쪽 시트로) 보인다. 긴 설명 문단 대신 쓴다
-const tip = (text) => `<button type="button" class="tip" aria-label="설명 보기" aria-description="${esc(text)}" data-tip="${esc(text)}">i</button>`;
+const tip = (text) => `<button type="button" class="tip" aria-label="설명 보기" aria-description="${esc(text)}" data-tip="${esc(text)}">${icon('info')}</button>`;
 document.addEventListener('click', (e) => {
   const t = e.target.closest('.tip');
   document.querySelectorAll('.tip.open').forEach((x) => x !== t && x.classList.remove('open'));
@@ -1044,7 +1044,7 @@ function aptChart(sel, allTrades, allJeonse, L = '매매', pols = [], { half = n
     const t = dot.t, i = byTime.get(ymSec(dot.ym)), m = ma[i];
     const same = (dot.kind === L ? shownT : shownJ).filter((q) => q.ym === dot.ym);
     const isAnchor = anchor === dot;
-    return `<div class="pop-head"><span class="pop-kind"><i class="dot" style="background:${css(dot.kind === '매매' ? '--series-1' : '--series-2')}"></i>${dot.kind}</span><span class="muted">${t.date.replace(/-/g, '.')}</span><button type="button" class="pop-x" aria-label="닫기">×</button></div>
+    return `<div class="pop-head"><span class="pop-kind"><i class="dot" style="background:${css(dot.kind === '매매' ? '--series-1' : '--series-2')}"></i>${dot.kind}</span><span class="muted">${t.date.replace(/-/g, '.')}</span><button type="button" class="pop-x" aria-label="닫기">${icon('x')}</button></div>
       <div class="pop-value num">${fmtEok(dot.y)}${dot.high ? ' <span class="tag high">신고가</span>' : ''}</div>
       <dl class="pop-rows num">
         ${row('층 · 전용', `${t.floor}층 · ${fmtArea(t.area)}`)}
@@ -1068,7 +1068,7 @@ function aptChart(sel, allTrades, allJeonse, L = '매매', pols = [], { half = n
         + row('첫 · 마지막', `${fmtEok(c.open)} → ${fmtEok(c.close)}`)
         + row('최저 ~ 최고', `${fmtEok(c.low)} ~ ${fmtEok(c.high)}`);
     };
-    return `<div class="pop-head"><span class="pop-kind">${fmtYm(r.ym)} 월봉</span>${i === last ? '<span class="muted">신고 진행 중</span>' : ''}<button type="button" class="pop-x" aria-label="닫기">×</button></div>
+    return `<div class="pop-head"><span class="pop-kind">${fmtYm(r.ym)} 월봉</span>${i === last ? '<span class="muted">신고 진행 중</span>' : ''}<button type="button" class="pop-x" aria-label="닫기">${icon('x')}</button></div>
       <div class="pop-value num">${ma[i] != null ? fmtEok(ma[i]) : '–'} <span class="muted" style="font-size:var(--fs-sm);font-weight:400">${L} 6개월 이동평균</span></div>
       <dl class="pop-rows num">${part(L, ts)}${o.jeonse && L === '매매' ? part('전세', js) : ''}</dl>`;
   };
@@ -1605,7 +1605,7 @@ async function renderFeed(group, id, mine) { // mine: 위에 내 후보가 있�
   // 빌드·배포가 밀려 마지막 갱신이 오늘(KST)이 아니면 그 날짜로 부른다
   const isToday = c.date === new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const day = isToday ? '오늘은' : `${md(c.date)}에는`;
-  const head = `<div class="row"><h2>${icon('handshake')}${isToday ? '오늘' : md(c.date)} 새로 확인한 거래 ${tip(FEED_HELP)}</h2><span class="spacer"></span><span class="muted" style="font-size:var(--fs-sm)">${md(c.date)} 갱신</span></div>`;
+  const head = `<div class="row"><h2>${icon('bell')}${isToday ? '오늘' : md(c.date)} 새로 확인한 거래 ${tip(FEED_HELP)}</h2><span class="spacer"></span><span class="muted" style="font-size:var(--fs-sm)">${md(c.date)} 갱신</span></div>`;
   if (c.status === 'bootstrap' && !items.length) {
     el.innerHTML = `<div class="card feed">${head}<p class="muted">거래 이력을 쌓기 시작했어요. 다음 데이터 갱신부터 새로 확인된 거래를 보여 드려요.</p></div>`;
     return;
@@ -1621,7 +1621,7 @@ async function renderFeed(group, id, mine) { // mine: 위에 내 후보가 있�
   const watched = watch.list();
   const mineNew = news.some((x) => watched.some((w) => w.code === x.code && w.key === x.key && x.b > (w.checked ?? state.meta.buildNo) && (!w.area || A.areaKey(x.area) === w.area)));
   const watchLine = mineNew && !mine ? `<p><a href="#/watch">관심단지에 새로 확인된 거래가 있어요 →</a></p>` : '';
-  const foot = notes.length ? `<p class="muted" style="font-size:var(--fs-sm);margin:8px 0 0">${notes.join(' · ')}</p>` : '';
+  const foot = notes.length ? `<p class="muted" style="font-size:var(--fs-ui);margin:8px 0 0">${notes.join(' · ')}</p>` : '';
   // 건수는 지역별 집계로 센다 (피드 파일의 거래 목록은 지역마다 눈에 띄는 거래와 최근 계약 일부만 담는다)
   const total = regs.reduce((n, r) => n + (r.added || 0), 0);
   if (!total && !dels.length && !events.length) {
@@ -1641,7 +1641,7 @@ async function renderFeed(group, id, mine) { // mine: 위에 내 후보가 있�
   // 국면 변화와 급등 근거는 건수만 먼저 보이고 펼쳐서 읽는다. 지역 급등은 드물어 바로 보인다
   const wide = events.filter((x) => x.type === 'regionSurge'), phases = events.filter((x) => x.type === 'phase'), surges = events.filter((x) => x.type === 'surge');
   const lines = (xs) => `<ul class="changes">${xs.map((x) => `<li>${eventLine(x)}</li>`).join('')}</ul>`;
-  const surgeNote = `<p class="muted" style="font-size:var(--fs-sm);margin:4px 0 0">급등: ${SURGE_NOTE}</p>`;
+  const surgeNote = `<p class="muted" style="font-size:var(--fs-ui);margin:4px 0 0">급등: ${SURGE_NOTE}</p>`;
   el.innerHTML = `<div class="card feed">${head}
     <p>${esc(group)}에서 새로 확인된 매매 <b class="num">${total.toLocaleString()}건</b>${highs ? ` · <span class="up">신고가 ${highs}건</span>` : ''}${dels.length ? ` · 삭제 ${dels.length}건` : ''}</p>
     ${top.length ? `<p class="feed-regions">${top.map((r, i) => `<a${i < FEED_REGIONS ? '' : ' class="extra"'} href="#/r/${r.code}">${esc(regionShort(r.code))} <span class="num">${r.added}</span></a>`).join('')}${top.length > FEED_REGIONS ? `<button type="button" data-feed-more>외 ${top.length - FEED_REGIONS}곳</button>` : ''}</p>` : ''}
@@ -1671,7 +1671,7 @@ function guideSteps() {
     <li><b>평형 고르고 별표로 저장</b><span>단지 화면에서 전용면적을 고르고 별표를 눌러요. 고를 수 있는 면적은 실제 거래가 있었던 면적이에요.</span></li>
     <li><b>관심단지에서 확인</b><span>저장한 평형의 시세와 새로 확인된 거래·신고가를 한 화면에서 봐요. 데이터는 매일 갱신돼요.</span></li>
   </ol>
-  <p class="muted" style="font-size:var(--fs-sm);margin:8px 0 0">가입·로그인 없이 이 브라우저에 저장돼요.</p>`;
+  <p class="muted" style="font-size:var(--fs-ui);margin:8px 0 0">가입·로그인 없이 이 브라우저에 저장돼요.</p>`;
 }
 // 안내 안의 '검색하기': 상단 검색창으로
 function bindGuideSearch(root) {
@@ -1686,7 +1686,7 @@ function renderGuide() {
   if (!el || watch.list().length || guide.off()) return;
   el.innerHTML = `<section class="card guide guide-line">
     <p><b>처음이라면</b> 볼 단지를 별표로 저장해 보세요. 관심단지에서 시세와 새 거래를 모아 봐요.</p>
-    <button type="button" class="btn" data-guide-search>단지 검색</button><button type="button" class="pop-x" data-guide-close aria-label="안내 닫기">×</button>
+    <button type="button" class="btn" data-guide-search>단지 검색</button><button type="button" class="pop-x" data-guide-close aria-label="안내 닫기">${icon('x')}</button>
   </section>`;
   bindGuideSearch(el);
   el.querySelector('[data-guide-close]').addEventListener('click', () => {
@@ -2020,7 +2020,7 @@ function drawIndex(group, regions, id) {
   const res = A.rebase(codes.filter((c) => state.overview[c]?.series).map(idxPoints), state.idx.months);
   const last = (c) => res.lines.find((l) => l.code === c)?.values.at(-1);
   const color = (c) => css(`--series-${slots.get(c)}`);
-  document.getElementById('idxChips').innerHTML = codes.map((c) => `<button type="button" class="on" data-idx-del="${c}" aria-label="${esc(regionShort(c))} 빼기" title="눌러서 빼기"><i style="background:${color(c)}"></i>${esc(regionShort(c))} ${last(c) != null ? delta(last(c) / 100 - 1) : ''} <span class="muted" aria-hidden="true">×</span></button>`).join('')
+  document.getElementById('idxChips').innerHTML = codes.map((c) => `<button type="button" class="on" data-idx-del="${c}" aria-label="${esc(regionShort(c))} 빼기" title="눌러서 빼기"><i style="background:${color(c)}"></i>${esc(regionShort(c))} ${last(c) != null ? delta(last(c) / 100 - 1) : ''} ${icon('x')}</button>`).join('')
     + (state.idx.codes ? '<button type="button" class="on" id="idxReset">처음 지역으로</button>' : '');
   const add = document.getElementById('idxAdd');
   add.disabled = codes.length >= IDX_MAX;
@@ -2082,7 +2082,7 @@ async function renderMacro(id) {
   box.innerHTML = `
     <div class="card">
       <h2>${icon('percent')}금리 · 주택가격 전망 심리 (전국) ${tip('한국은행 통계. 금리는 매수 여력, 주택가격전망 CSI는 1년 뒤 집값이 오를 거라 보는 가구가 많을수록 100보다 커요. 금리가 내리고 CSI가 100을 넘어 오르면 매수세가 붙기 쉬워요.')}</h2>
-      ${m.missing?.length ? `<p class="muted" style="margin:-8px 0 12px;font-size:var(--fs-sm)">못 받은 지표: ${esc(m.missing.join(', '))}</p>` : ''}
+      ${m.missing?.length ? `<p class="muted" style="margin:-8px 0 12px;font-size:var(--fs-ui)">못 받은 지표: ${esc(m.missing.join(', '))}</p>` : ''}
       <div class="kpis">
         ${rates.map((x) => `<div class="kpi"><div class="label">${esc(x.name)}</div><div class="value num">${last(x)[1].toFixed(2)}%</div><div class="hint">${fmtYm(last(x)[0])} · 3개월 전 대비 ${chgPt(x)}</div></div>`).join('')}
         ${csi ? `<div class="kpi"><div class="label">주택가격전망 CSI</div><div class="value num">${last(csi)[1]}</div><div class="hint">${fmtYm(last(csi)[0])} · 3개월 전 대비 ${chgPt(csi, 3, '')}</div></div>` : ''}
@@ -2227,7 +2227,7 @@ function phaseMap(canvas) {
           mark(tx - ux * 5, ty - uy * 5, 7);
         }
         // 시작점: 배경색을 채운 큰 빈 원, 중간 위치: 작은 점. 강조한 지역은 시점도 쓴다 (배경색 테두리로 선 위에서도 읽히게)
-        ctx.font = `11px ${Chart.defaults.font.family}`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+        ctx.font = `12px ${Chart.defaults.font.family}`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
         trail.forEach((t, i) => {
           const [cx, cy] = px[i], start = i === 0;
           if (start) mark(cx, cy, 6);
@@ -2465,10 +2465,10 @@ function leaseCard(sum, area) {
       <td>${g.median != null ? `<b>${fmtEok(g.median)}</b>` : `<span class="muted">${g.rows.map((t) => fmtEok(t.deposit)).join(', ')}</span>`}</td>
       <td>${g.median == null ? '–' : g.min === g.max ? fmtEok(g.min) : `${fmtEok(g.min)}~${fmtEok(g.max)}`}</td>
       <td>${g.ratio != null ? fmtPct(g.ratio, 0) : '–'}</td><td>${g.last.slice(2).replace(/-/g, '.')}</td></tr>` : '');
-  return `<div class="card table-wrap" id="leaseCard"><h2>${icon('key-round')}신규·갱신 계약 비교 <span class="muted" style="font-size:var(--fs-sm);font-weight:400">${fmtArea(area)} · 최근 ${sum.months}개월</span> ${tip(LEASE_HELP)}</h2>
+  return `<div class="card table-wrap" id="leaseCard"><h2>${icon('file-text')}신규·갱신 계약 비교 <span class="muted" style="font-size:var(--fs-sm);font-weight:400">${fmtArea(area)} · 최근 ${sum.months}개월</span> ${tip(LEASE_HELP)}</h2>
     <p class="lease-lead">${lead}${raise}</p>
     <table><thead><tr><th class="l">계약</th><th>건수</th><th>중간값</th><th>범위</th><th>전세가율</th><th>마지막 계약</th></tr></thead><tbody>${line('fresh', fresh)}${line('renew', renew)}${line('unknown', unknown)}</tbody></table>
-    <p class="muted" style="font-size:var(--fs-sm);margin:8px 0 0">${few
+    <p class="muted" style="font-size:var(--fs-ui);margin:8px 0 0">${few
       ? `같은 기간 매매가 ${sum.sale.n}건뿐이라 전세가율은 계산하지 않았어요.`
       : `전세가율은 같은 기간 매매 ${sum.sale.n}건의 중간값 ${fmtEok(sum.sale.median)}(직거래 제외, 마지막 ${sum.sale.last.slice(2).replace(/-/g, '.')})과 견준 값이에요.`} 이번 달에 신고된 계약도 들어 있어요. 3건이 안 되면 중간값 대신 보증금을 그대로 적어요.</p></div>`;
 }
@@ -2534,7 +2534,7 @@ async function viewRegion(code, id) {
         <div class="chart-box short"><canvas id="heat"></canvas></div>
       </div>`}
       <div class="card">
-        <h2>${icon('key-round')}전세가율 추이 ${tip('평당 전세가 ÷ 평당 매매가 (3개월 이동평균). 오르면 매매가와 전세가의 갭이 좁아져 갭투자 수요가 들어오기 쉬워요.')}</h2>
+        <h2>${icon('percent')}전세가율 추이 ${tip('평당 전세가 ÷ 평당 매매가 (3개월 이동평균). 오르면 매매가와 전세가의 갭이 좁아져 갭투자 수요가 들어오기 쉬워요.')}</h2>
         ${legend([['전세가율', css('--series-2')]])}
         <div class="chart-box short"><canvas id="jr"></canvas></div>
       </div>
@@ -3110,7 +3110,7 @@ async function viewApt(code, key, id) {
       document.getElementById('areaView').innerHTML = `
         <p class="card muted">이 평형은 이번 달(신고 진행 중) 매매만 있어요. ${PARTIAL_HELP}</p>
         <div class="grid2">
-          <div class="card table-wrap"><h2>${icon('handshake')}최근 매매</h2><table><thead><tr><th class="l">계약일</th><th>층</th><th>거래가</th><th>평당가</th><th class="l">유형</th></tr></thead><tbody>
+          <div class="card table-wrap"><h2>${icon('clipboard-list')}최근 매매</h2><table><thead><tr><th class="l">계약일</th><th>층</th><th>거래가</th><th>평당가</th><th class="l">유형</th></tr></thead><tbody>
             ${cur.slice().reverse().map((t) => `<tr${t.bulk ? ' class="muted"' : ''}><td class="l">${t.date.slice(2).replace(/-/g, '.')}</td><td>${t.floor}</td><td>${fmtEok(t.price)}</td><td>${fmtMan(t.price / (t.area / PYEONG))}</td><td class="l muted">${partialTag} ${esc(t.kind)}${t.bulk ? ` · <span class="tag" title="같은 날 직거래 ${BULK_HINT}">일괄</span>` : ''}</td></tr>`).join('')}
           </tbody></table></div>
           <div class="card table-wrap"><h2>${icon('key-round')}최근 전세</h2><table><thead><tr><th class="l">계약일</th><th>층</th><th>보증금</th>${LEASE_TH}<th class="l">원본 명칭</th></tr></thead><tbody>
@@ -3169,7 +3169,7 @@ async function viewApt(code, key, id) {
         ${fold(`점이나 월봉을 누르면 상세 정보가 나와요.${cur.length ? ` 이번 달 거래 ${cur.length}건은 넣지 않았어요.` : ''}`, `<span class="up">빨간 테두리</span>는 신고가예요.${cur.length ? ' 이번 달 거래는 신고가 끝나지 않아 차트와 시세에서 빼고, 아래 최근 매매에만 표시해요.' : ''}${pols.length ? policyNote(code) : ''}`)}
       </div>
       <div class="grid2">
-        <div class="card table-wrap clip"><h2>${icon('handshake')}최근 매매</h2>${cur.length ? fold('이번 달 거래는 아직 시세에 넣지 않아요.', PARTIAL_HELP) : ''}<table><thead><tr><th class="l">계약일</th><th>층</th><th>거래가</th><th>평당가</th><th class="l">유형</th></tr></thead><tbody>
+        <div class="card table-wrap clip"><h2>${icon('clipboard-list')}최근 매매</h2>${cur.length ? fold('이번 달 거래는 아직 시세에 넣지 않아요.', PARTIAL_HELP) : ''}<table><thead><tr><th class="l">계약일</th><th>층</th><th>거래가</th><th>평당가</th><th class="l">유형</th></tr></thead><tbody>
           ${[...all.slice(-25), ...cur].reverse().map((t) => `<tr${t.bulk ? ' class="muted"' : ''}><td class="l">${t.date.slice(2).replace(/-/g, '.')}</td><td>${t.floor}</td><td>${fmtEok(t.price)}</td><td>${fmtMan(t.price / (t.area / PYEONG))}</td><td class="l muted">${t.partial ? `${partialTag} ` : ''}${esc(t.kind)}${t.sourceApt && t.sourceApt !== apt.name ? ` · ${esc(t.sourceApt)}` : ''}${t.bulk ? ` · <span class="tag" title="같은 날 직거래 ${BULK_HINT}">일괄</span>` : ''}</td></tr>`).join('')}
         </tbody></table>${moreRows(Math.min(all.length, 25) + cur.length)}</div>
         <div class="card table-wrap clip"><h2>${icon('key-round')}최근 전세</h2><table><thead><tr><th class="l">계약일</th><th>층</th><th>보증금</th>${LEASE_TH}${srcName ? '<th class="l">원본 명칭</th>' : ''}</tr></thead><tbody>
@@ -3240,7 +3240,7 @@ async function viewApt(code, key, id) {
         ${half ? `<p class="tv-note">${halfText(half, '전세')}</p>` : ''}
         ${fold(`점이나 월봉을 누르면 상세 정보가 나와요.${cur.length ? ` 이번 달 전세 ${cur.length}건은 넣지 않았어요.` : ''}`, `${cur.length ? '이번 달 전세는 신고가 끝나지 않아 차트와 시세에서 빼고, 아래 최근 전세에만 표시해요.' : ''}${pols.length ? policyNote(code) : ''}`)}
       </div>
-      <div class="card table-wrap clip"><h2>${icon('key-round')}최근 전세</h2>${rentMissing(code) ? '<p class="muted" style="font-size:var(--fs-sm)">이번 달 전세를 이번 갱신에서 받지 못해 지난달까지만 보여요.</p>' : ''}<table><thead><tr><th class="l">계약일</th><th>층</th><th>보증금</th>${LEASE_TH}<th>평당 전세가</th><th class="l">원본 명칭</th></tr></thead><tbody>
+      <div class="card table-wrap clip"><h2>${icon('key-round')}최근 전세</h2>${rentMissing(code) ? '<p class="muted" style="font-size:var(--fs-ui)">이번 달 전세를 이번 갱신에서 받지 못해 지난달까지만 보여요.</p>' : ''}<table><thead><tr><th class="l">계약일</th><th>층</th><th>보증금</th>${LEASE_TH}<th>평당 전세가</th><th class="l">원본 명칭</th></tr></thead><tbody>
         ${[...jeonse.slice(-40), ...cur].reverse().map((t) => `<tr><td class="l">${dd(t.date)}</td><td>${t.floor}</td><td>${fmtEok(t.deposit)}</td>${leaseCell(t)}<td>${fmtMan(t.deposit / (t.area / PYEONG))}</td><td class="l muted">${t.partial ? `${partialTag} ` : ''}${esc(t.sourceApt || t.apt)}</td></tr>`).join('')}
       </tbody></table>${moreRows(Math.min(jeonse.length, 40) + cur.length)}</div>`;
     // 전세 거래를 차트의 주 시리즈로: 보증금을 price 자리에, 전세 이동평균을 ma 자리에
@@ -3313,7 +3313,7 @@ function viewPrivacy() {
       <button type="button" class="btn" id="metricsToggle"></button>
       <button type="button" class="btn" id="metricsDelete">이 기기 기록 삭제</button>
     </div>
-    <p class="muted" id="metricsMsg" role="status" style="font-size:var(--fs-sm)"></p>` : '<p>지금 이 사이트(또는 이 브라우저)에서는 측정이 켜져 있지 않아 보내는 기록이 없어요. 브라우저 저장소를 지우면 기기 ID도 함께 지워져요.</p>'}
+    <p class="muted" id="metricsMsg" role="status" style="font-size:var(--fs-ui)"></p>` : '<p>지금 이 사이트(또는 이 브라우저)에서는 측정이 켜져 있지 않아 보내는 기록이 없어요. 브라우저 저장소를 지우면 기기 ID도 함께 지워져요.</p>'}
     <p>브라우저 설정에서 이 사이트의 저장 데이터를 지우면 관심단지와 함께 기기 ID·동기화 코드도 지워져요. 이 경우 서버의 기록은 위 보관 기간이 지나면 삭제돼요. 동기화 코드를 다른 곳에 적어 두었다면 그 코드로 목록을 다시 받을 수 있어요.</p>
 
     <h2>문의</h2>
@@ -3604,7 +3604,7 @@ function renderHeld() {
     <p style="margin:0"><b>${HELD_TEXT[h.reason] || HELD_TEXT.conflict}</b></p>
     <ul class="changes">${h.changes.slice(0, 8).map(line).join('')}${h.changes.length > 8 ? `<li class="muted">외 ${h.changes.length - 8}건</li>` : ''}</ul>
     <div class="pf-compare" id="heldCompare"></div>
-    ${h.changes.every((x) => sync.canApply(x)) ? '' : '<p class="sync-warn">🔒 표시한 값은 지금과 다른 비밀번호로 잠겨 있어 적용해도 보내지 않아요. <a href="#/me">내 조건</a>에서 비밀번호를 넣어 맞춘 뒤 적용하거나, 서버 값을 유지해 주세요.</p>'}
+    ${h.changes.every((x) => sync.canApply(x)) ? '' : `<p class="sync-warn">${icon('lock')} 표시한 값은 지금과 다른 비밀번호로 잠겨 있어 적용해도 보내지 않아요. <a href="#/me">내 조건</a>에서 비밀번호를 넣어 맞춘 뒤 적용하거나, 서버 값을 유지해 주세요.</p>`}
     <div class="row sync-row"><button type="button" class="btn" data-held="apply">${yes}</button><button type="button" class="btn" data-held="discard">${no}</button></div>
   </section>`;
   el.querySelector('[data-held="apply"]').addEventListener('click', () => { sync.applyHeld(); route(); });
@@ -3731,7 +3731,7 @@ async function viewWatch(id) {
     ${list.length > 1 ? `<div class="card" style="margin-top:16px">
       <div class="row" style="margin-bottom:8px"><h2>${icon('chart-line')}단지 비교 — 관심 평형</h2><span class="spacer"></span>
         <div class="seg" id="cmpMode"><button data-m="ppy" class="on">${J ? '평당 전세가' : '평당가'}</button><button data-m="idx">상승률 (3년 전 = 100)</button></div></div>
-      <p class="muted" style="margin:0 0 8px;font-size:var(--fs-sm)">${J ? '전세 ' : ''}6개월 이동평균 · 평형이 달라도 비교할 수 있게 평당가로 맞췄어요${list.length > CMP_MAX ? ` · 처음 ${CMP_MAX}개 단지만 보여요` : ''}</p>
+      <p class="muted" style="margin:0 0 8px;font-size:var(--fs-ui)">${J ? '전세 ' : ''}6개월 이동평균 · 평형이 달라도 비교할 수 있게 평당가로 맞췄어요${list.length > CMP_MAX ? ` · 처음 ${CMP_MAX}개 단지만 보여요` : ''}</p>
       <div id="cmpLegend"></div>
       <div class="chart-box"><canvas id="cmp"></canvas></div>
     </div>` : ''}${card}`;
@@ -3789,7 +3789,7 @@ async function viewWatch(id) {
       el.innerHTML = `
         <div class="row"><b>${esc(w.name)}</b>${badges}<span class="spacer"></span><span class="muted">${esc(w.region)}</span></div>
         <div class="row" style="margin-top:8px"><span class="num" style="font-size:var(--fs-num);font-weight:700">${fmtEok(recentPrice)}</span><span class="muted">${fmtArea(main.area)} ${picked ? '관심 평형' : '주력 평형'}</span><span class="spacer"></span>${sparkline(main.series.map((s) => s.ma), 100, 28)}</div>
-        ${w.area && !picked ? `<div class="muted" style="font-size:var(--fs-sm)">관심 평형 ${fmtArea(w.area)}은 최근 3년 매매가 없어 주력 평형으로 보여요</div>` : ''}
+        ${w.area && !picked ? `<div class="muted" style="font-size:var(--fs-ui)">관심 평형 ${fmtArea(w.area)}은 최근 3년 매매가 없어 주력 평형으로 보여요</div>` : ''}
         <div class="row" style="font-size:var(--fs-sm);margin-top:6px">최고가 대비 ${delta(recentPrice / main.maxPrice - 1)} · 전세가율 ${fmtPct(main.indicators.jeonseRatio, 0)}</div>
         <div style="margin-top:6px">${phaseChip(main.indicators.phase)}</div>
         ${lines.length ? `<ul class="changes">${lines.join('')}</ul>` : ''}
@@ -3819,7 +3819,7 @@ async function viewWatch(id) {
     el.innerHTML = `
       <div class="row"><b>${esc(w.name)}</b><span class="spacer"></span><span class="muted">${esc(w.region)}</span></div>
       <div class="row" style="margin-top:8px"><span class="num" style="font-size:var(--fs-num);font-weight:700">${fmtEok(recentJ)}</span><span class="muted">${fmtArea(main.area)} ${picked ? '관심 평형' : '전세 주력 평형'} 전세</span><span class="spacer"></span>${sparkline(main.series.map((s) => s.jeonseMa), 100, 28)}</div>
-      ${w.area && !picked ? `<div class="muted" style="font-size:var(--fs-sm)">관심 평형 ${fmtArea(w.area)}은 최근 3년 전세가 없어 전세가 가장 많은 평형으로 보여요</div>` : ''}
+      ${w.area && !picked ? `<div class="muted" style="font-size:var(--fs-ui)">관심 평형 ${fmtArea(w.area)}은 최근 3년 전세가 없어 전세가 가장 많은 평형으로 보여요</div>` : ''}
       <div class="row" style="font-size:var(--fs-sm);margin-top:6px">최고 보증금 대비 ${delta(recentJ / maxJ - 1)} · 전세가율 ${fmtPct(main.indicators.jeonseRatio, 0)}</div>
       <div class="muted" style="font-size:var(--fs-sm);margin-top:6px">${fmtArea(main.area)} 최근 전세 계약 ${fmtDate(last.date)} · 최근 3년 ${jr.length}건</div>`;
   }
@@ -4506,8 +4506,8 @@ function renderVault(msg = '') {
   } else if (V.key) {
     body = `<p style="margin:0">켜져 있어요. 내 조건, 점수 가중치나 임장 메모를 고치면 이 브라우저에서 암호화해 다른 기기와 맞춰요.${V.memoryOnly ? ' 이 브라우저는 키를 저장할 수 없어 이번 방문에만 기억해요.' : ''}</p>
       <div class="row sync-row"><button type="button" class="btn" data-vault="change">비밀번호 바꾸기</button><button type="button" class="btn" data-vault="forget">이 기기에서 잊기</button></div>
-      <p class="muted" style="font-size:var(--fs-sm);margin:0">이 기기에서 잊으면 다시 비밀번호를 넣을 때까지 이 기기의 변경은 보내지 않아요. 입력한 값은 이 브라우저에 남아요.</p>
-      <div id="pfChange" hidden>${pwForm('pfReset', '바꾸기', true)}<p class="muted" style="font-size:var(--fs-sm)">바꾸면 다른 기기에서도 새 비밀번호를 한 번 넣어야 해요.</p></div>`;
+      <p class="muted" style="font-size:var(--fs-ui);margin:0">이 기기에서 잊으면 다시 비밀번호를 넣을 때까지 이 기기의 변경은 보내지 않아요. 입력한 값은 이 브라우저에 남아요.</p>
+      <div id="pfChange" hidden>${pwForm('pfReset', '바꾸기', true)}<p class="muted" style="font-size:var(--fs-ui)">바꾸면 다른 기기에서도 새 비밀번호를 한 번 넣어야 해요.</p></div>`;
   } else {
     body = `<p style="margin:0">비밀번호를 정하면 내 조건·점수 가중치·임장 메모를 이 브라우저에서 암호화해 동기화 코드에 함께 둬요. 서버와 동기화 코드를 아는 사람은 암호문만 볼 수 있어요. 메모를 쓴 단지가 어디인지는 암호화하지 않아요.</p>
       ${pwForm('pfReset', '켜기', true)}${LOSS}`;
@@ -5741,7 +5741,7 @@ const memoCheckRow = (c) => `<div class="memo-row">
     <input type="text" class="memo-label" value="${esc(c.label)}" maxlength="${window.Memo.LABEL_MAX}" placeholder="항목 이름" aria-label="항목 이름" autocomplete="off">
     <div class="seg" role="group" aria-label="평가">${Object.entries(window.Memo.RATINGS).map(([r, l]) => `<button type="button" data-rate="${r}" class="${c.rating === r ? 'on' : ''}" aria-pressed="${c.rating === r}">${l}</button>`).join('')}</div>
     <input type="text" class="memo-desc" value="${esc(c.text)}" maxlength="${window.Memo.TEXT_MAX}" placeholder="적어 둘 것" aria-label="${esc(c.label)} 메모" autocomplete="off">
-    <button type="button" class="btn memo-del" data-memo-del aria-label="${esc(c.label || '빈')} 항목 지우기">✕</button>
+    <button type="button" class="btn memo-del" data-memo-del aria-label="${esc(c.label || '빈')} 항목 지우기">${icon('x')}</button>
   </div>`;
 function memoBody(id) {
   const saved = memoStore.get(id);
@@ -5845,7 +5845,7 @@ const cmpStore = {
   },
 };
 function drawCmpTab() { const n = cmpStore.get().items.length; document.getElementById('cmpCount').textContent = n ? ` ${n}` : ''; }
-const cmpLabel = (on) => (on ? '✓ 비교' : '+ 비교');
+const cmpLabel = (on) => `${icon(on ? 'check' : 'columns-3')}비교`;
 const cmpButton = (code, key, area) => {
   const on = cmpStore.has(code, key);
   return `<button type="button" class="btn cmp-add ${on ? 'on' : ''}" data-code="${code}" data-key="${esc(key)}" data-area="${esc(area || '')}" aria-pressed="${on}" title="후보 비교에 담거나 빼기 (${window.Compare.MAX}곳까지)">${cmpLabel(on)}</button>`;
@@ -5860,7 +5860,7 @@ app.addEventListener('click', (e) => {
     setTimeout(() => { b.textContent = cmpLabel(b.classList.contains('on')); }, 2000);
     return;
   }
-  app.querySelectorAll('.cmp-add').forEach((x) => { if (x.dataset.code === code && x.dataset.key === key) { x.classList.toggle('on', r === 'on'); x.setAttribute('aria-pressed', r === 'on'); x.textContent = cmpLabel(r === 'on'); } });
+  app.querySelectorAll('.cmp-add').forEach((x) => { if (x.dataset.code === code && x.dataset.key === key) { x.classList.toggle('on', r === 'on'); x.setAttribute('aria-pressed', r === 'on'); x.innerHTML = cmpLabel(r === 'on'); } });
 });
 
 const CMP_DEVS = 4; // 칸 하나에 보여 줄 호재 수
@@ -5987,7 +5987,7 @@ async function viewCompare(parts, id) {
     <section class="card"><div class="pf-grid">
       <label class="pf-field"><span>비교할 면적대 (전용)</span><select id="cmpBand">${Fd.BANDS.map((b) => `<option value="${b.id}" ${b.id === cur.band ? 'selected' : ''}>${bandName(b.id)}</option>`).join('')}</select></label>
       <label class="pf-field"><span>후보 더하기 (${cur.items.length} / ${Cp.MAX})</span><select id="cmpPick" ${full || !picks.length ? 'disabled' : ''}><option value="">${full ? `${Cp.MAX}곳을 모두 골랐어요` : picks.length ? '관심단지·메모한 단지에서 고르기' : '고를 관심단지가 없어요'}</option>${group('관심단지')}${group('메모를 쓴 단지')}</select></label>
-    </div><p class="muted pf-fine">단지 화면, <a href="#/find/sale">단지 찾기</a>, <a href="#/score">내 점수</a>의 '+ 비교' 버튼으로도 담을 수 있어요.</p>
+    </div><p class="muted pf-fine">단지 화면, <a href="#/find/sale">단지 찾기</a>, <a href="#/score">내 점수</a>의 '비교' 버튼으로도 담을 수 있어요.</p>
     ${why && cols.length ? `<p class="find-need">${why} <a href="#/me">내 조건 넣기 →</a></p>` : ''}</section>
     ${cols.length ? `<div class="card table-wrap cmp-wrap" tabindex="0" role="region" aria-label="후보 비교표"><table class="cmp" style="--n:${cols.length}"><thead><tr><th></th>${cols.map(head).join('')}</tr></thead>
       <tbody>${ROWS.map(([label, fn]) => `<tr><th scope="row">${label}</th>${cols.map((c) => cell(c, fn)).join('')}</tr>`).join('')}</tbody>
