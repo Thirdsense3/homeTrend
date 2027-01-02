@@ -4447,7 +4447,7 @@ function profileCalc(Ln, Pf, getProfile) {
         ${line('첫 달 원금 상환 <span class="muted">(내 자산으로 쌓이는 돈)</span>', fmtMan(r.principal), '–')}
         ${line('첫 달 내는 돈', fmtMan(r.pay), fmtMan(j.interest), 'bind')}
       </tbody></table></div>
-      <p class="muted pf-fine">전세는 보증금에서 내 자금을 뺀 만큼 연 ${jRate()}% 전세대출을 받는다고 봤어요. 전세대출 한도와 자격은 위의 ‘전세로 들어갈 때’에서 볼 수 있어요. 보유세·수선비·전세보증보험료, 집값 변동, 내 돈의 기회비용, 지금 전세대출 말고 다른 대출의 상환은 포함하지 않았어요.</p>`;
+      <p class="muted pf-fine">전세는 보증금에서 내 자금을 뺀 만큼 연 ${jRate()}% 전세대출을 받는다고 봤어요. 전세대출 한도와 자격은 위의 ‘전세로 살 때’에서 볼 수 있어요. 보유세·수선비·전세보증보험료, 집값 변동, 내 돈의 기회비용, 지금 전세대출 말고 다른 대출의 상환은 포함하지 않았어요.</p>`;
   }
 
   const VERDICT = { yes: '조건 맞음', no: '조건 안 맞음', need: '입력·확인 필요' };
