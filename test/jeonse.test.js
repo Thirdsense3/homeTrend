@@ -287,7 +287,7 @@ test('갱신: 오른 만큼만 더 내고, 추가 대출은 한도 − 지금 �
   assert.equal(w.short, 100); assert.ok(w.rent.deposit >= 30000 && w.rent.deposit < 33000);
   const top = J.maxDeposit(s, o).deposit;
   const at = (deposit) => J.evaluate(s, { ...o, deposit }).plan.left;
-  assert.ok(at(top) >= 0 && at(top + 100) < 0);
+  assert.ok(at(top) >= 0 && at(top + 1) < 0);
 });
 
 test('갱신: 그대로이거나 내려가면 더 낼 돈이 없고, 한도가 지금 대출보다 적어도 늘리지만 않는다', () => {
@@ -312,7 +312,9 @@ test('1주택자·갱신의 신용대출: 만원 단위로 모두 넣어 본 결
   for (const [s, o] of cases) {
     const got = J.withCredit(s, o);
     let best = null;
+    const dsrLeft = s.profile.income * 0.4 - s.keepYear - ((o.balance || 0) * o.rate) / 100;
     for (let c = 0; c <= s.profile.income; c++) {
+      if (s.profile.homes === 1 && c * 0.26 > dsrLeft + 1e-6) break;
       const left = J.evaluate({ ...s, funds: s.funds + c }, { ...o, extraInterest: c * 0.06, extraDsr: c * 0.26 }).plan.left;
       if (!best || (best.left < 0 && left > best.left)) best = { c, left };
       if (left >= 0) break;
@@ -320,4 +322,28 @@ test('1주택자·갱신의 신용대출: 만원 단위로 모두 넣어 본 결
     assert.ok(Math.abs(got.left - best.left) <= 1, `${got.credit}/${got.left} vs ${best.c}/${best.left}`);
     if (best.left >= 0) assert.equal(got.credit, best.c);
   }
+});
+
+test('1주택자 갱신: 신용대출까지 더해 DSR 40%를 넘지 않는다', () => {
+  const { s, o } = renew({ homes: 1, cash: 0, income: 2000, loans: held(20000) }, { current: 30000, deposit: 31500 });
+  const c = J.withCredit(s, o); // 지금 전세대출 이자 800만이 이미 DSR 40%
+  assert.equal(c.credit, 0); assert.equal(c.room, 0); assert.equal(c.byDsr, true); assert.equal(c.left, -1500);
+});
+
+test('1주택자 DSR: 크게 늘어난 소득은 은행이 인정하는 소득으로, 빠진 월 상환액은 알린다', () => {
+  const L = require('../lib/loan');
+  const p = { homes: 1, income: 5000, incomePrev: 4000, loans: [{ kind: 'mortgage', balance: 20000, rate: 4, monthly: 100 }] };
+  const b = J.bankLimit(sum(p), { deposit: 30000, rate: 5 });
+  assert.equal(b.dsrIncome, L.dsrIncome({ ...sum(p).profile, joint: false }).now);
+  assert.equal(b.dsrMissing, false);
+  const q = { ...p, loans: [{ kind: 'mortgage', balance: 20000, rate: 4 }] };
+  assert.equal(J.bankLimit(sum(q), { deposit: 30000, rate: 5 }).dsrMissing, true);
+  assert.equal(J.bankLimit(sum({ ...q, homes: 0 }), { deposit: 30000, rate: 5 }).dsrMissing, false);
+});
+
+test('갱신은 만원 단위로 찾는다', () => {
+  const { s, o } = renew({ homes: 1, cash: 80, income: 5000, loans: held(20000) }, { current: 30000, deposit: 30100 });
+  assert.equal(J.maxDeposit(s, o).deposit, 30080);
+  const h = J.halfRent(s, { ...o, conv: 5 });
+  assert.equal(h.cut, 20); near(h.rent, 20 * 0.05 / 12);
 });
