@@ -640,6 +640,7 @@ ul.changes a { color: var(--series-1); text-decoration: none; }
 
 /* 지역 비교·단지 차트 예산선 (로드맵 18번) */
 .idx-pick { margin: 10px 0; }
+.idx-wait { min-height: 350px; margin: 0; } /* 차트가 그려질 때 아래 내용이 밀리지 않게 */
 #idxAdd { font: inherit; font-size: 13px; color: var(--ink); background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; max-width: 160px; }
 #idxMonths button, #ovView button { white-space: nowrap; }
 .chips i.band { height: 10px; opacity: 0.35; }

@@ -1788,6 +1788,7 @@ async function viewOverview(group, id, home) {
       <nav class="seg" aria-label="지역 묶음">${['서울', '경기'].map((g) => `<a href="#/g/${g}" ${g === group ? 'class="on" aria-current="true"' : ''}>${g}</a>`).join('')}</nav></div>
     <p class="lead" id="ovLead"></p><p class="muted ov-reb" id="rebLead"></p>
     <div id="guide"></div>
+    <div class="card" id="idxCard"></div>
     ${J ? `<p class="muted">${SALE_ONLY_NOTE}</p>` : '<div id="feed"></div>'}
     <div class="card" id="ovCard"><div class="row"><h2 style="margin:0">지역별 지표</h2><span class="muted" id="ovBasis" style="font-size:12px"></span><span class="spacer"></span><div class="seg" id="ovView" role="group" aria-label="표에 보일 항목"><button type="button" data-full="">기본 보기</button><button type="button" data-full="1">분석 보기</button></div></div>
       <div class="region-filter"><input id="regionQuery" type="search" placeholder="구·시 찾기" aria-label="구·시 찾기">
@@ -1797,7 +1798,6 @@ async function viewOverview(group, id, home) {
       ${J ? '' : `<p class="muted" id="forecastNote" hidden></p>
     <details hidden class="candidate-note"><summary>최근 상승·거래 신호 (실험) — 계산 기준</summary><p>3개월 가격 흐름 25점 · 12개월 가격 흐름 25점 · 36개월 중위 대비 거래량 30점 · 전세가율 20점, 100점 만점으로 현재 관측 지표를 비교합니다. 점수가 높을수록 최근 가격 상승과 거래 증가가 뚜렷하다는 뜻입니다. 표의 점수를 누르면 항목별 점수가 보입니다. 5년 후 급등 확률이나 예상 수익률은 아니며, 장기 예측 성능은 아직 검증되지 않았습니다.</p><p>완성월 36개월 이상, 거래가 있는 달 30개월 이상, 최근 월평균 거래 10건 이상일 때 표시합니다. 수집 누락이 있는 지역은 점수를 표시하지 않습니다. 공급·교통·정비사업은 아직 반영하지 않았습니다.</p></details>`}
       <div class="table-wrap mcards" id="ovTable"><table><thead></thead><tbody></tbody></table></div></div>
-    <div class="card" id="idxCard"></div>
     ${J ? '' : `<div class="card">
       <div class="row" style="margin-bottom:8px"><h2 style="margin:0">국면 지도 — 가격 변화 × 거래량 ${tip('가로는 거래량(최근 3개월 월평균 ÷ 36개월 월 거래량 중위값), 세로는 3개월 가격 변화예요. 회색 띠(거래량 ±15%, 가격 ±1.5%) 안은 그 축이 평년 수준이라 방향을 붙이지 않아요. 벌집순환 국면 이름(①~⑥)은 거래량이 띠 밖에 있을 때만 붙여요. 점에 마우스를 올리면 6개월 전 → 3개월 전 → 지금 이동 경로가 보이고, 누르면 지역 화면으로 가요. 빈 원이 시작점, 화살표가 지금이에요. ‘모든 지역 최근 이동 방향’을 켜면 지역마다 3개월 전 → 지금 움직임을 화살표로 보여줘요. 가격 변화가 커졌으면 빨강, 작아졌으면 파랑이에요.')}</h2><span class="spacer"></span><label class="muted" style="font-size:12px"><input type="checkbox" id="trail" ${state.trail ? 'checked' : ''}> 모든 지역 최근 이동 방향</label></div>
       <div class="chart-box tall"><canvas id="phaseMap"></canvas></div>
@@ -1989,7 +1989,7 @@ function drawIndex(group, regions, id) {
   destroyIndexChart();
   const failed = codes.filter((c) => state.overview[c]?.error), waiting = codes.some((c) => !state.overview[c]) || (!codes.length && !state.idx.codes && !all);
   if (res.yms.length < 2) {
-    body.innerHTML = `<p class="muted">${waiting ? '불러오는 중…' : !codes.length ? '비교할 지역을 더해 주세요.' : failed.length === codes.length ? '지역 자료를 불러오지 못했어요. 잠시 뒤 새로고침해 주세요.' : '고른 지역에 함께 견줄 수 있는 달이 없어요. 기간을 늘리거나 다른 지역을 골라 주세요.'}</p>`;
+    body.innerHTML = `<p class="muted${waiting ? ' idx-wait' : ''}">${waiting ? '불러오는 중…' : !codes.length ? '비교할 지역을 더해 주세요.' : failed.length === codes.length ? '지역 자료를 불러오지 못했어요. 잠시 뒤 새로고침해 주세요.' : '고른 지역에 함께 견줄 수 있는 달이 없어요. 기간을 늘리거나 다른 지역을 골라 주세요.'}</p>`;
     return;
   }
   const mid = all ? A.rebaseMedian(regions.filter((r) => state.overview[r.code].series).map((r) => idxPoints(r.code)), res.yms) : null;
