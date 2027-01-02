@@ -10,7 +10,7 @@ const api = async (p) => {
   const r = await fetch(p);
   const j = await r.json().catch(() => null);
   if (!r.ok) throw new Error(j?.error || r.statusText);
-  if (!j) throw new Error('자료를 읽지 못했습니다'); // 200인데 JSON이 아닌 응답 (빈 자료로 넘기지 않는다)
+  if (!j) throw new Error('자료를 읽지 못했어요.'); // 200인데 JSON이 아닌 응답 (빈 자료로 넘기지 않는다)
   return j;
 };
 
@@ -192,8 +192,8 @@ async function getApt(code, key, months, jeonseOk) {
   if (!(jeonseOk && (jn || pjn))) {
     const hint = jn + pjn ? ` (전세 ${jn + pjn}건은 위에서 '전세'로 바꾸면 볼 수 있어요)` : '';
     if (!t.length && both.length) throw new Error(`이번 달(신고 진행 중) 거래 ${both.length}건만 있는 단지예요. 시세·차트는 신고가 끝나는 다음 달부터 계산해요${hint}`);
-    if (!t.length) throw new Error(`해당 기간에 ${jn ? '매매 ' : ''}거래가 없는 단지입니다${hint}`);
-    if (t.every((x) => x.bulk)) throw new Error(`해당 기간에 일괄 거래(통매각)만 있어 시세를 계산할 수 없는 단지입니다${hint}`);
+    if (!t.length) throw new Error(`해당 기간에 ${jn ? '매매 ' : ''}거래가 없는 단지예요${hint}`);
+    if (t.every((x) => x.bulk)) throw new Error(`해당 기간에 일괄 거래(통매각)만 있어 시세를 계산할 수 없는 단지예요${hint}`);
   }
   const last = t[t.length - 1] || r[r.length - 1] || both[both.length - 1] || pr[pr.length - 1];
   const cur = both.filter((x) => x.partial);
@@ -262,12 +262,16 @@ const fmtDate = (d) => (d ? `${d.slice(2, 4)}.${d.slice(5, 7)}.${d.slice(8, 10)}
 const tsLabel = (v) => { const d = new Date(v); return `${String(d.getUTCFullYear()).slice(2)}.${String(d.getUTCMonth() + 1).padStart(2, '0')}`; };
 const median = (xs) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 // ⓘ 설명 말풍선: 데스크톱은 마우스를 올리면, 모바일은 누르면 (아래쪽 시트로) 보인다. 긴 설명 문단 대신 쓴다
-const tip = (text) => `<button type="button" class="tip" aria-label="설명 보기" data-tip="${esc(text)}">i</button>`;
+const tip = (text) => `<button type="button" class="tip" aria-label="설명 보기" aria-description="${esc(text)}" data-tip="${esc(text)}">i</button>`;
 document.addEventListener('click', (e) => {
   const t = e.target.closest('.tip');
   document.querySelectorAll('.tip.open').forEach((x) => x !== t && x.classList.remove('open'));
   if (t) t.classList.toggle('open');
 });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('.tip.open').forEach((x) => x.classList.remove('open')); });
+// 화면을 열지 못했을 때: 무엇이 안 됐는지와 다음에 할 수 있는 일을 함께 보인다
+const failCard = (msg) => `<div class="card" role="alert"><p class="err" style="margin:0 0 12px">${esc(msg)}</p><div class="row"><button type="button" class="btn" data-reload>다시 불러오기</button><a href="#/">시세 화면으로 가기</a></div></div>`;
+document.addEventListener('click', (e) => { if (e.target.closest('[data-reload]')) location.reload(); });
 // 주제 조사: 마지막 한글 글자에 받침이 있으면 '은', 없으면 '는' (양평군은 / 강남구는)
 function topic(word) {
   const c = [...String(word)].reverse().find((ch) => ch >= '가' && ch <= '힣');
@@ -1198,7 +1202,7 @@ async function route() {
     let parts = location.hash.replace(/^#\/?/, '').split('/').map(decodeURIComponent);
     // 동기화 링크: 코드가 방문 기록에 남지 않게 주소를 관심단지로 바꾸고 연결한다
     if (parts[0] === 'sync') {
-      history.replaceState(null, '', '#/watch');
+      history.replaceState(history.state, '', '#/watch');
       linkFromUrl(parts[1]);
       parts = ['watch'];
     }
@@ -1230,27 +1234,56 @@ async function route() {
     else if (view === 'compare') await viewCompare(parts.slice(1), id);
     else await viewOverview(group, id, !view);
   } catch (e) {
-    if (!isStale(id)) app.innerHTML = `<div class="card err">불러오지 못했습니다: ${esc(e.message)}</div>`;
+    if (!isStale(id)) app.innerHTML = failCard(e instanceof TypeError && /fetch|load|network/i.test(e.message) ? '자료를 불러오지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.' : e.message);
   }
+  if (!isStale(id)) { setTitle(); restoreScroll(); }
   state.keepView = false; // 화면이 showLoading 전에 실패해도 다음 화면에 넘어가지 않게
   if (!isStale(id)) document.body.classList.remove('busy');
 }
 const regionOf = (code) => state.meta.regions.find((r) => r.code === code);
 function requireRegion(code) {
   const r = regionOf(code);
-  if (!r) throw new Error(`알 수 없는 지역 코드: ${code}`);
+  if (!r) throw new Error('찾을 수 없는 지역이에요. 시세 화면에서 지역을 골라 주세요.');
   return r;
 }
-window.addEventListener('hashchange', () => { window.scrollTo(0, 0); route(); });
+// 브라우저 탭 제목: 화면의 제목을 앞에 둔다. 첫 화면은 원래 제목 그대로
+const BASE_TITLE = document.title;
+function setTitle() {
+  const h = location.hash.replace(/^#\/?$/, '') && app.querySelector('h1')?.cloneNode(true);
+  if (h) h.querySelectorAll('button, .phase, .tag').forEach((x) => x.remove());
+  const name = h ? h.textContent.replace(/\s+/g, ' ').trim() : '';
+  document.title = name ? `${name} · homeTrend` : BASE_TITLE;
+}
+// 뒤로·앞으로 가면 보던 위치로 돌아간다. 방문 기록마다 번호를 붙이고, 번호가 있는 기록으로 오면 그 위치를 되살린다
+const SCROLL_KEY = 'homeTrend.scroll';
+const scrolls = (() => { try { return JSON.parse(sessionStorage.getItem(SCROLL_KEY)) || {}; } catch (_) { return {}; } })();
+let scrollBack = null, scrollReady = false;
+history.scrollRestoration = 'manual';
+const scrollId = () => history.state?.ht;
+function enterEntry() {
+  scrollReady = false; // 새 화면을 다 그리기 전의 스크롤은 적지 않는다
+  scrollBack = scrolls[scrollId()] ?? null;
+  if (!scrollId()) history.replaceState({ ht: `${Date.now()}` }, '');
+}
+function restoreScroll() {
+  if (scrollBack != null) window.scrollTo(0, scrollBack);
+  scrollBack = null;
+  scrollReady = true;
+}
+window.addEventListener('scroll', () => { if (scrollReady && scrollId()) scrolls[scrollId()] = Math.round(window.scrollY); }, { passive: true });
+window.addEventListener('pagehide', () => { try { sessionStorage.setItem(SCROLL_KEY, JSON.stringify(Object.fromEntries(Object.entries(scrolls).slice(-50)))); } catch (_) { /* 저장 불가 */ } });
+window.addEventListener('hashchange', () => { enterEntry(); window.scrollTo(0, 0); route(); });
 
 // ---------- 테마: 자동(시스템) / 라이트 / 다크 ----------
 // 차트 색은 그릴 때 CSS 변수에서 읽으므로 테마가 바뀌면 화면을 다시 그린다
+document.getElementById('skip').addEventListener('click', () => app.focus()); // 주소의 #은 화면 이동에 써서 링크 대신 버튼으로 둔다
 const THEMES = [['auto', '◐', '자동'], ['light', '☀', '라이트'], ['dark', '☾', '다크']];
 const darkMq = matchMedia('(prefers-color-scheme: dark)');
 function getTheme() { try { return localStorage.getItem('homeTrend.theme') || 'auto'; } catch (_) { return 'auto'; } }
 function applyTheme() {
   const t = getTheme();
   document.documentElement.dataset.theme = t === 'auto' ? (darkMq.matches ? 'dark' : 'light') : t;
+  document.querySelector('meta[name="theme-color"]').content = css('--surface');
   const [, icon, label] = THEMES.find((x) => x[0] === t) || THEMES[0];
   const b = document.getElementById('theme');
   b.textContent = `${icon} ${label}`;
@@ -1398,38 +1431,38 @@ function forecastFor(code, horizon) {
 }
 function forecastCell(r, horizon) {
   const f = forecastFor(r.code, horizon);
-  if (f?.status !== 'available') return '<span class="muted" title="검증 기준 미달·표본 부족·수집 누락 시 예측을 보류합니다">보류</span>';
+  if (f?.status !== 'available') return '<span class="muted" title="검증 기준 미달·표본 부족·수집 누락 시 예측을 보류해요">보류</span>';
   return `<span title="${fmtYm(f.asOf)} → ${fmtYm(f.targetYm)} · 오차 참고 범위 ${fmtPct(f.lower)} ~ ${fmtPct(f.upper)}">${delta(f.change)}<br><small class="muted">${fmtPct(f.lower)} ~ ${fmtPct(f.upper)}</small></span>`;
 }
 function forecastNote() {
   const data = state.forecasts;
-  if (!data) return '단기 예측 데이터를 확인하는 중입니다.';
-  if (data.status === 'unavailable') return '단기 예측 데이터를 불러오지 못했습니다.';
-  if (data.source !== 'live' || (state.meta.source || state.meta.mode) !== 'live') return '실거래 데이터와 검증 결과가 있을 때 단기 예측을 표시합니다. 데모에서는 표시하지 않습니다.';
-  if (state.meta.yms && state.meta.yms[state.meta.yms.length - 2] !== data.asOf) return '예측 기준월이 현재 데이터와 달라 수치를 표시하지 않습니다.';
-  if (data.version !== 2) return '예측 데이터가 갱신되면 표시합니다.';
+  if (!data) return '단기 예측 데이터를 확인하고 있어요.';
+  if (data.status === 'unavailable') return '단기 예측 데이터를 불러오지 못했어요. 잠시 뒤 새로고침해 주세요.';
+  if (data.source !== 'live' || (state.meta.source || state.meta.mode) !== 'live') return '실거래 데이터와 검증 결과가 있을 때 단기 예측을 표시해요. 데모에서는 표시하지 않아요.';
+  if (state.meta.yms && state.meta.yms[state.meta.yms.length - 2] !== data.asOf) return '예측 기준월이 현재 데이터와 달라 수치를 표시하지 않아요.';
+  if (data.version !== 2) return '예측 데이터가 갱신되면 표시해요.';
   const available = Object.values(data.validation || {}).filter((v) => v.status === 'passed');
-  return available.length ? `${fmtYm(data.asOf)} 기준월 이후 3·6개월의 구성 보정 평당가(3개월 이동평균) 변화를 검증하며, 통과한 기간·지역의 예측만 표시합니다. 범위는 과거 오차를 참고한 값이며 향후 포함 확률을 보장하지 않습니다.` : '현재 검증 기준을 통과한 단기 예측이 없어 수치를 보류합니다.';
+  return available.length ? `${fmtYm(data.asOf)} 기준월 이후 3·6개월의 구성 보정 평당가(3개월 이동평균) 변화를 검증하며, 통과한 기간·지역의 예측만 표시해요. 범위는 과거 오차를 참고한 값이며 향후 포함 확률을 보장하지 않아요.` : '현재 검증 기준을 통과한 단기 예측이 없어 수치를 보류해요.';
 }
 function forecastReason(code, horizon) {
   const f = forecastFor(code, horizon);
-  if (hasMissing(code)) return '수집 누락이 있어 예측을 보류합니다.';
-  if (f?.reason === 'regional_validation_failed') return '이 지역에서는 가격 유지 기준보다 오차가 작지 않아 보류합니다.';
+  if (hasMissing(code)) return '수집 누락이 있어 예측을 보류해요.';
+  if (f?.reason === 'regional_validation_failed') return '이 지역에서는 가격 유지 기준보다 오차가 작지 않아 보류해요.';
   if (f?.reason === 'validation_failed') return state.forecasts.validation[horizon]?.intervalCoverage < 0.7
-    ? '오차 범위 검증을 통과하지 못해 예측을 보류합니다.' : '가격 유지 기준과 비교한 검증을 통과하지 못해 보류합니다.';
-  return '실거래 이력과 검증 결과가 충분할 때 표시합니다.';
+    ? '오차 범위 검증을 통과하지 못해 예측을 보류해요.' : '가격 유지 기준과 비교한 검증을 통과하지 못해 보류해요.';
+  return '실거래 이력과 검증 결과가 충분할 때 표시해요.';
 }
 function forecastCard(code, brokerOnly) {
   const horizons = [3, 6];
   return `<section class="card" id="shortForecast"><h2>단기 가격 예측 (실험)</h2><p class="muted">${esc(forecastNote())}</p>${brokerOnly
-    ? '<p class="muted">단기 예측은 전체 거래 기준에서만 표시됩니다.</p>'
+    ? '<p class="muted">단기 예측은 전체 거래 기준에서만 표시돼요.</p>'
     : `<div class="kpis">${horizons.map((h) => {
       const f = forecastFor(code, h);
       return f?.status === 'available' ? `<div class="kpi"><div class="label">${h}개월 뒤 · ${fmtYm(f.targetYm)}</div><div class="value num">${delta(f.change)}</div><div class="hint">오차 참고 범위 ${fmtPct(f.lower)} ~ ${fmtPct(f.upper)}</div><div class="hint">지역 평균 오차 ${(f.regionalMae * 100).toFixed(1)}%p (낙관적일 수 있음)</div></div>` : `<div class="kpi"><div class="label">${h}개월 뒤</div><div class="value muted">예측 보류</div><div class="hint">${esc(forecastReason(code, h))}</div></div>`;
     }).join('')}</div>`}<details><summary>검증 기준과 한계</summary>${brokerOnly ? '' : horizons.map((h) => {
       const f = forecastFor(code, h);
-      return f?.status === 'available' ? `<p>${h}개월 예측: 지역 평균 오차 ${(f.regionalMae * 100).toFixed(1)}%p (${f.regionalSamples}개 기준월), 전체 검증 평균 오차 ${(f.validation.mae * 100).toFixed(1)}%p (${f.validation.sampleCount}개 지역·시점). 범위는 ${fmtYm(f.intervalStart)}~${fmtYm(f.intervalEnd)}의 ${f.intervalSamples}개 지역·시점으로 정했습니다.</p>` : '';
-    }).join('')}<p>과거 결과가 확인된 표본만 학습에 사용하고, 모델 선택 기간과 최종 검증 기간을 분리합니다. 최종 6개 기준월·200개 지역·시점 이상에서 가격 유지 기준보다 평균 오차가 5% 이상 작고, 오차 범위의 실제 포함률이 70% 이상일 때 표시합니다. 각 지역도 가격 유지 기준보다 오차가 작아야 합니다. 지역별 통과 판정과 지역 평균 오차는 같은 6개 기준월에서 계산하므로, 통과 지역의 오차가 낙관적으로 보일 수 있습니다.</p><p>과거 신고일·정정·취소 이력이 없어 당시 공개된 정보만의 검증은 아닙니다. 인접 월과 지역은 독립 표본이 아니며, 공급·금리·교통·정비사업과 향후 정책 변화는 반영하지 않았습니다. 단지별 매매가나 급등 확률을 뜻하지 않습니다.</p></details></section>`;
+      return f?.status === 'available' ? `<p>${h}개월 예측: 지역 평균 오차 ${(f.regionalMae * 100).toFixed(1)}%p (${f.regionalSamples}개 기준월), 전체 검증 평균 오차 ${(f.validation.mae * 100).toFixed(1)}%p (${f.validation.sampleCount}개 지역·시점). 범위는 ${fmtYm(f.intervalStart)}~${fmtYm(f.intervalEnd)}의 ${f.intervalSamples}개 지역·시점으로 정했어요.</p>` : '';
+    }).join('')}<p>과거 결과가 확인된 표본만 학습에 사용하고, 모델 선택 기간과 최종 검증 기간을 나눠요. 최종 6개 기준월·200개 지역·시점 이상에서 가격 유지 기준보다 평균 오차가 5% 이상 작고, 오차 범위의 실제 포함률이 70% 이상일 때 표시해요. 각 지역도 가격 유지 기준보다 오차가 작아야 해요. 지역별 통과 판정과 지역 평균 오차는 같은 6개 기준월에서 계산하므로, 통과 지역의 오차가 낙관적으로 보일 수 있어요.</p><p>과거 신고일·정정·취소 이력이 없어 당시 공개된 정보만의 검증은 아니에요. 인접 월과 지역은 독립 표본이 아니며, 공급·금리·교통·정비사업과 향후 정책 변화는 반영하지 않았어요. 단지별 매매가나 급등 확률을 뜻하지 않아요.</p></details></section>`;
 }
 const regionLikes = {
   list() { try { const v = JSON.parse(localStorage.getItem('homeTrend.regionLikes')); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch (_) { return []; } },
@@ -1796,7 +1829,7 @@ async function viewOverview(group, id, home) {
         <details><summary>지역 골라 보기</summary><div class="region-options">${regions.slice().sort((a, b) => a.name.localeCompare(b.name, 'ko')).map((r) => `<label><input type="checkbox" name="regionCode" value="${r.code}">${esc(r.name)}</label>`).join('')}</div></details>
         <button id="resetRegions" hidden>필터 초기화</button><span class="spacer"></span><span id="ovSort"></span></div>
       ${J ? '' : `<p class="muted" id="forecastNote" hidden></p>
-    <details hidden class="candidate-note"><summary>최근 상승·거래 신호 (실험) — 계산 기준</summary><p>3개월 가격 흐름 25점 · 12개월 가격 흐름 25점 · 36개월 중위 대비 거래량 30점 · 전세가율 20점, 100점 만점으로 현재 관측 지표를 비교합니다. 점수가 높을수록 최근 가격 상승과 거래 증가가 뚜렷하다는 뜻입니다. 표의 점수를 누르면 항목별 점수가 보입니다. 5년 후 급등 확률이나 예상 수익률은 아니며, 장기 예측 성능은 아직 검증되지 않았습니다.</p><p>완성월 36개월 이상, 거래가 있는 달 30개월 이상, 최근 월평균 거래 10건 이상일 때 표시합니다. 수집 누락이 있는 지역은 점수를 표시하지 않습니다. 공급·교통·정비사업은 아직 반영하지 않았습니다.</p></details>`}
+    <details hidden class="candidate-note"><summary>최근 상승·거래 신호 (실험) — 계산 기준</summary><p>3개월 가격 흐름 25점 · 12개월 가격 흐름 25점 · 36개월 중위 대비 거래량 30점 · 전세가율 20점, 100점 만점으로 현재 관측 지표를 비교해요. 점수가 높을수록 최근 가격 상승과 거래 증가가 뚜렷하다는 뜻이에요. 표의 점수를 누르면 항목별 점수가 보여요. 5년 후 급등 확률이나 예상 수익률은 아니고, 장기 예측 성능은 아직 검증하지 못했어요.</p><p>완성월 36개월 이상, 거래가 있는 달 30개월 이상, 최근 월평균 거래 10건 이상일 때 표시해요. 수집 누락이 있는 지역은 점수를 표시하지 않아요. 공급·교통·정비사업은 아직 반영하지 않았어요.</p></details>`}
       <div class="table-wrap mcards" id="ovTable"><table><thead></thead><tbody></tbody></table></div></div>
     ${J ? '' : `<div class="card">
       <div class="row" style="margin-bottom:8px"><h2 style="margin:0">국면 지도 — 가격 변화 × 거래량 ${tip('가로는 거래량(최근 3개월 월평균 ÷ 36개월 월 거래량 중위값), 세로는 3개월 가격 변화예요. 회색 띠(거래량 ±15%, 가격 ±1.5%) 안은 그 축이 평년 수준이라 방향을 붙이지 않아요. 벌집순환 국면 이름(①~⑥)은 거래량이 띠 밖에 있을 때만 붙여요. 점에 마우스를 올리면 6개월 전 → 3개월 전 → 지금 이동 경로가 보이고, 누르면 지역 화면으로 가요. 빈 원이 시작점, 화살표가 지금이에요. ‘모든 지역 최근 이동 방향’을 켜면 지역마다 3개월 전 → 지금 움직임을 화살표로 보여줘요. 가격 변화가 커졌으면 빨강, 작아졌으면 파랑이에요.')}</h2><span class="spacer"></span><label class="muted" style="font-size:12px"><input type="checkbox" id="trail" ${state.trail ? 'checked' : ''}> 모든 지역 최근 이동 방향</label></div>
@@ -1840,7 +1873,7 @@ async function viewOverview(group, id, home) {
     // 한 줄 요약: 3개월 새 오른 지역 수와 가장 많이 오른 곳.
     // 지역이 하나씩 들어올 때마다 숫자가 바뀌면 오류처럼 보이므로, 다 불러온 뒤에 한 번만 문장을 정한다
     const lead = document.getElementById('ovLead');
-    if (!rows.length) { lead.textContent = '조건에 맞는 지역이 없습니다. 필터를 변경해 주세요.'; return; }
+    if (!rows.length) { lead.textContent = '조건에 맞는 지역이 없어요. 필터를 바꾸거나 초기화해 주세요.'; return; }
     const pending = rows.filter((r) => !r.ind && !r.error).length;
     if (pending) {
       const done = rows.length - pending;
@@ -2485,7 +2518,7 @@ async function viewRegion(code, id) {
       <p class="muted tv-note">아래 칸은 월별 ${L} 거래량 (점선 = ${volBase(J ? ind.jeonse : ind)} ${(J ? ind.jeonse : ind).volLong ?? '–'}건/월)${!J && s.some((r) => r.bulk) ? ' · 노란 막대 = 일괄 거래(지표에서 제외)' : ''} · 휠·핀치로 확대${pols.length ? policyNote(code) : ''}${STATIC && s.length < months ? ` · 과거 자료를 며칠에 나눠 받는 중이라 지금은 ${fmtYm(s[0].ym)}부터 있어요` : ''}</p>
     </div>
     <div class="card">
-      <div class="row" style="margin-bottom:8px"><h2 style="margin:0">단지별 시세</h2><span class="spacer"></span><span id="aptSort"></span><input type="search" id="q" placeholder="단지명·동 검색"></div>
+      <div class="row" style="margin-bottom:8px"><h2 style="margin:0">단지별 시세</h2><span class="spacer"></span><span id="aptSort"></span><input type="search" id="q" placeholder="단지명·동 검색" aria-label="이 지역에서 단지명·동 검색"></div>
       <p class="muted" id="aptPartialNote" style="font-size:12px;margin:0 0 8px" hidden>최근 1년 거래·최근 거래일은 이번 달(신고 진행 중) 거래를 포함해요. 평당가·최근 시세·최고가는 신고가 끝난 지난달까지의 거래로 계산해요.</p>
       <div class="table-wrap mcards compact" id="aptTable"><table><thead></thead><tbody></tbody></table></div>
       <button type="button" class="btn more" id="aptMore" hidden></button>
@@ -2855,7 +2888,7 @@ async function viewApt(code, key, id) {
   const regionName = region.name.replace(/ \(.+\)/, '');
   const naverQ = encodeURIComponent(`${regionName} ${apt.name} 아파트`);
   const hogangQ = encodeURIComponent(apt.name);
-  const areaHelp = `조회 기간에 매매 또는 전세 거래가 있는 전용면적이에요. 거래가 없던 면적은 고를 수 없고, 조회 기간을 늘리면 더 오래전에 거래된 면적도 보여요. 원본 면적을 소수 둘째 자리까지 구분합니다.${!J && d.areas.some((a) => a.partialCount) ? ' 매매 건수는 지난달까지이고, 이번 달(신고 진행 중) 거래는 따로 셉니다.' : ''}${J && jCur.size ? ' 전세 건수는 지난달까지이고, 이번 달(신고 진행 중) 전세는 따로 셉니다.' : ''}`;
+  const areaHelp = `조회 기간에 매매 또는 전세 거래가 있는 전용면적이에요. 거래가 없던 면적은 고를 수 없고, 조회 기간을 늘리면 더 오래전에 거래된 면적도 보여요. 원본 면적을 소수 둘째 자리까지 구분해요.${!J && d.areas.some((a) => a.partialCount) ? ' 매매 건수는 지난달까지이고, 이번 달(신고 진행 중) 거래는 따로 세요.' : ''}${J && jCur.size ? ' 전세 건수는 지난달까지이고, 이번 달(신고 진행 중) 전세는 따로 셉니다.' : ''}`;
   app.innerHTML = `
     <div class="crumb"><a href="#/g/${esc(region.group)}">${esc(region.group)}</a> › <a href="#/r/${code}">${esc(region.name)}</a> ›</div>
     <div class="row">
@@ -3177,7 +3210,7 @@ async function viewPolicy(code, id) {
   showLoading(`<h1>정책 타임라인</h1>${skeleton()}`);
   const data = await getPolicies();
   if (isStale(id)) return;
-  if (!data) { app.innerHTML = '<div class="card err">정책 자료를 불러오지 못했습니다.</div>'; return; }
+  if (!data) { app.innerHTML = `<h1>정책 타임라인</h1>${failCard('정책 자료를 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.')}`; return; }
   const all = (region ? policyFor(code) : data.items).slice().sort((a, b) => b.announced.localeCompare(a.announced) || a.id.localeCompare(b.id));
   // 내 지역: 좋아요한 지역과 관심단지·비교 후보가 있는 지역 (로드맵 18번). 지역을 고른 화면에는 필요 없다
   const mineNow = () => (region ? [] : [...new Set([...regionLikes.list(), ...mineList().map((x) => x.code)])].filter(regionOf));
@@ -4111,8 +4144,9 @@ sync.onConnected = () => {
   if (!weightVault.box() && weightStore.saved()) weightVault.seal(null);
   for (const { id } of memoStore.list()) if (!memoVaults.of(id).box()) memoVaults.of(id).seal(null);
 };
-const pfMoney = (name, label, v, hint = '') => `<label class="pf-field"><span>${label}${hint ? ` ${tip(hint)}` : ''}</span>
-  <span class="pf-input"><input type="text" inputmode="numeric" name="${name}" value="${esc(v ?? '')}" placeholder="0" autocomplete="off"><em>만원</em></span>
+// 설명 버튼이 입력칸보다 앞에 있어서, for로 이어 주지 않으면 이름표가 버튼에 붙는다
+const pfMoney = (name, label, v, hint = '') => `<label class="pf-field" for="pf-${name}"><span>${label}${hint ? ` ${tip(hint)}` : ''}</span>
+  <span class="pf-input"><input type="text" inputmode="numeric" id="pf-${name}" name="${name}" value="${esc(v ?? '')}" placeholder="0" autocomplete="off"><em>만원</em></span>
   <small class="muted" data-eok="${name}">${window.Profile.normalize({ cash: v }).cash ? fmtEok(window.Profile.normalize({ cash: v }).cash) : ''}</small></label>`;
 const pfCheck = (name, label, on, hint = '') => `<label class="pf-check"><input type="checkbox" name="${name}" ${on ? 'checked' : ''}> ${label}${hint ? ` ${tip(hint)}` : ''}</label>`;
 const pfSelect = (name, label, cur, opts) => `<label class="pf-field"><span>${label}</span><select name="${name}">${opts.map(([v, l]) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
@@ -4234,7 +4268,7 @@ async function viewProfile([preCode, prePrice, preArea, preJeonse, preN, preDate
       on: true, deposit: Math.round(Number(prePrice)), size: Number(preArea) > 85 ? 'l' : Number(preArea) <= 60 ? 's' : 'm',
       ref: Number.isInteger(n) && n > 0 && /^\d{4}-\d{2}-\d{2}$/.test(preN || '') ? { n, date: preN } : null,
     });
-    history.replaceState(null, '', '#/me');
+    history.replaceState(history.state, '', '#/me');
   } else if (preCode && regionOf(preCode) && Number(prePrice) > 0) {
     // 전세 시세도 같은 단지·면적 값으로 바꾼다. 넘어온 값이 없으면 이전 단지의 값을 지운다
     const deposit = Math.round(Number(preJeonse)) || null;
@@ -4244,7 +4278,7 @@ async function viewProfile([preCode, prePrice, preArea, preJeonse, preN, preDate
       code: preCode, price: Math.round(Number(prePrice)), over85: Number(preArea) > 85, jeonse: deposit,
       jeonseRef: deposit && Number.isInteger(n) && n > 0 && /^\d{4}-\d{2}-\d{2}$/.test(preDate || '') ? { n, date: preDate } : null,
     });
-    history.replaceState(null, '', '#/me');
+    history.replaceState(history.state, '', '#/me');
   }
   const calcEl = app.querySelector('#pfCalc');
   const modeEl = app.querySelector('#pfMode');
@@ -4559,7 +4593,7 @@ function profileCalc(Ln, Pf, getProfile) {
       </div>
       ${pfCheck('over85', '전용 85㎡보다 큰 집', input.over85, '85㎡를 넘으면 농어촌특별세가 붙고, 디딤돌 대출을 받을 수 없어요.')}
       <details class="pf-more" ${input.rate != null || input.other != null || input.jeonseRate != null || input.repay !== 'level' ? 'open' : ''}><summary>금리·상환 방식·비용 바꾸기</summary><div class="pf-grid">
-        <label class="pf-field"><span>대출 금리 ${tip('은행이 실제로 줄 금리예요. 비워 두면 한국은행 신규 주택담보대출 평균 금리를 써요. DSR 한도는 여기에 스트레스 금리를 더해 계산해요.')}</span><span class="pf-input"><input type="text" inputmode="decimal" name="rate" value="${input.rate ?? ''}" placeholder="${rateRef ? rateRef[1] : '4'}" autocomplete="off"><em>%</em></span><small class="muted" id="rateRef">${rateRef ? `비우면 ${rateRef[1]}% (한국은행 ${fmtYm(rateRef[0])} 평균)` : ''}</small></label>
+        <label class="pf-field" for="pf-calc-rate"><span>대출 금리 ${tip('은행이 실제로 줄 금리예요. 비워 두면 한국은행 신규 주택담보대출 평균 금리를 써요. DSR 한도는 여기에 스트레스 금리를 더해 계산해요.')}</span><span class="pf-input"><input id="pf-calc-rate" type="text" inputmode="decimal" name="rate" value="${input.rate ?? ''}" placeholder="${rateRef ? rateRef[1] : '4'}" autocomplete="off"><em>%</em></span><small class="muted" id="rateRef">${rateRef ? `비우면 ${rateRef[1]}% (한국은행 ${fmtYm(rateRef[0])} 평균)` : ''}</small></label>
         ${pfSelect('repay', '상환 방식', input.repay, [['level', '원리금균등 (매달 같은 금액)'], ['principal', '원금균등 (갈수록 줄어듦)']])}
         <label class="pf-field"><span>등기 비용 등 (법무사·채권)</span><span class="pf-input"><input type="text" inputmode="numeric" name="other" value="${input.other ?? ''}" placeholder="어림값" autocomplete="off"><em>만원</em></span><small class="muted">비우면 집값의 0.2%</small></label>
         <label class="pf-field"><span>전세대출 금리</span><span class="pf-input"><input type="text" inputmode="decimal" name="jeonseRate" value="${input.jeonseRate ?? ''}" placeholder="4" autocomplete="off"><em>%</em></span><small class="muted" id="jRateRef"></small></label>
@@ -5473,7 +5507,7 @@ async function viewCompare(parts, id) {
   if (fromUrl && !mineNow.items.length) cmpStore.set(fromUrl);
   let cur = fromUrl || mineNow;
   const own = !fromUrl || !mineNow.items.length || Cp.sameItems(cur.items, mineNow.items); // 주소의 후보가 내가 담아 둔 후보와 같은지
-  const address = () => history.replaceState(null, '', cur.items.length ? Cp.href(cur) : '#/compare');
+  const address = () => history.replaceState(history.state, '', cur.items.length ? Cp.href(cur) : '#/compare');
   if (!fromUrl && cur.items.length) address();
   // 고친 후보·면적: 주소를 바꾸고, 담아 둔 후보를 보고 있으면 함께 저장한다
   const update = (next) => {
@@ -5619,4 +5653,5 @@ document.addEventListener('ht:memo', () => state.cmpMemoDraw?.());
 
 initDeal();
 initUnit();
+enterEntry();
 route();
