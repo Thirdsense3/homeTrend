@@ -2836,6 +2836,95 @@ function holdingCard(of, apt, area, price) {
   </div>`;
 }
 
+// ---------- 단지 상세: 부르는 값이 비싼지 보기 (로드맵 33번, 계산은 lib/asking.js) ----------
+// 넣은 가격과 층은 이번 방문 동안 메모리에만 둔다(주소·저장소·측정에 넣지 않는다)
+const askInput = new Map();
+const getAsking = (code) => ((state.asking ||= {})[code] ||= getRaw(code, 36)
+  .then((d) => window.Asking.prepare([...d.trades, ...d.partial], A.kstToday()))
+  .catch((e) => { delete state.asking[code]; throw e; }));
+// 넣은 글자 → { price, floor, priceErr, floorErr }. 빈 칸은 null. mid: 단위를 잘못 넣었는지 볼 때 쓰는 어림값
+function readAsking(raw, mid) {
+  const clean = (s) => String(s ?? '').replace(/[,\s]/g, '');
+  const p = clean(raw.price), f = clean(raw.floor).replace(/층$/, '');
+  const out = { price: null, floor: null, priceErr: '', floorErr: '' };
+  if (f) { if (/^\d{1,2}$/.test(f) && Number(f) > 0) out.floor = Number(f); else out.floorErr = '1~99 숫자로 넣어 주세요.'; }
+  if (p) {
+    const n = /^\d+$/.test(p) ? Number(p) : NaN;
+    if (!(n > 0)) out.priceErr = '숫자로 넣어 주세요. 10억이면 100000이에요.';
+    else if (mid && (n < mid * 0.05 || n > mid * 20)) out.priceErr = `만원 단위로 넣어 주세요. 10억이면 100000이에요. 지금은 ${fmtEok(n)} 원이에요.`;
+    else out.price = n;
+  }
+  return out;
+}
+async function askingCard(code, key, area, id) {
+  const box = document.getElementById('askCard');
+  if (!box) return;
+  const S = window.Asking, title = '<h2>부르는 값이 비싼가요?</h2>';
+  const stale = () => isStale(id) || !box.isConnected;
+  let ctx;
+  try { ctx = await getAsking(code); } catch (_) {
+    if (!stale()) box.innerHTML = `<div class="card">${title}<p class="muted" style="margin:0">거래 자료를 불러오지 못했어요. 새로고침하면 다시 받아요.</p></div>`;
+    return;
+  }
+  if (stale()) return;
+  const base = S.estimate(ctx, key, area);
+  if (base.why) {
+    box.innerHTML = `<div class="card">${title}<p class="muted" style="margin:0">${base.why === 'few'
+      ? `${fmtArea(area)}는 최근 1년 거래가 ${base.n ? `${base.n}건뿐이에요` : '없어요'}. ${S.RULES.min}건부터 견줄 수 있으니 거래가 더 많은 면적을 골라 보세요.`
+      : '이 지역은 최근 거래가 적어 얼마나 맞는지 확인할 수 없었어요. 그래서 비교하지 않아요.'} 직거래는 빼고 세요.</p></div>`;
+    return;
+  }
+  const inputKey = `${code}:${key}:${area}`;
+  const saved = askInput.get(inputKey) || { price: '', floor: '' };
+  box.innerHTML = `<div class="card ask">${title}
+    <form class="ask-form" autocomplete="off" novalidate>
+      <label class="pf-field" for="askPrice"><span>매물 가격</span>
+        <span class="pf-input"><input type="text" inputmode="numeric" id="askPrice" name="price" value="${esc(saved.price)}" placeholder="예: ${base.mid.toLocaleString()}" aria-describedby="askPriceHint"><em>만원</em></span>
+        <small id="askPriceHint"></small></label>
+      <label class="pf-field ask-floor" for="askFloor"><span>층 (선택)</span>
+        <span class="pf-input"><input type="text" inputmode="numeric" id="askFloor" name="floor" value="${esc(saved.floor)}" placeholder="예: 12" aria-describedby="askFloorHint"><em>층</em></span>
+        <small id="askFloorHint"></small></label>
+    </form>
+    <div class="ask-out"></div>
+    <p class="sr-only" role="status"></p>
+    <details class="hold-more"><summary>어떻게 견줬나요?</summary><div class="ask-why"></div></details></div>`;
+  const form = box.querySelector('form'), status = box.querySelector('[role="status"]');
+  const hint = (name, err, text) => {
+    const el = form.elements[name], out = box.querySelector(`#${el.id}Hint`);
+    out.textContent = err || text; out.className = err ? 'err' : 'muted';
+    el.setAttribute('aria-invalid', err ? 'true' : 'false');
+  };
+  const draw = () => {
+    const raw = { price: form.elements.price.value, floor: form.elements.floor.value };
+    askInput.set(inputKey, raw);
+    const x = readAsking(raw, base.mid), e = S.estimate(ctx, key, area, x.floor), j = x.price && !x.floorErr && S.judge(x.price, e); // 층을 잘못 넣었으면 엉뚱한 층으로 판정하지 않는다
+    hint('price', x.priceErr, x.price ? fmtEok(x.price) : '');
+    hint('floor', x.floorErr, '');
+    const pct = j && Math.abs(j.diff) >= 0.005 ? `어림값보다 ${fmtPct(Math.abs(j.diff), 0)} ${j.diff > 0 ? '높아요' : '낮아요'}` : '어림값과 거의 같아요';
+    const head = !j ? `${x.floor ? `${x.floor}층은` : '요즘'} ${fmtEok(e.mid)}쯤이에요`
+      : { high: '최근 거래보다 비싼 편이에요', low: '최근 거래보다 싼 편이에요', mid: '최근 거래 범위 안이에요' }[j.id];
+    const body = x.floorErr ? '층을 고치면 그 층 값으로 견줘요. 지금은 10~15층으로 어림했어요.' : !j ? '최근 거래를 오늘 값으로 옮겨 어림했어요. 매물 가격을 넣으면 비싼지 견줘요.'
+      : `${pct}.${j.id === 'low' ? ' 수리 상태, 세입자, 급매인지 등 싼 이유를 중개사에게 물어보세요.' : j.id === 'high' ? ' 수리 상태나 향처럼 비싼 이유가 있는지 물어보세요.' : x.price > (e.mid + e.hi) / 2 ? ' 범위 안에서는 비싼 쪽이에요.' : x.price < (e.mid + e.lo) / 2 ? ' 범위 안에서는 싼 쪽이에요.' : ''}`;
+    // 막대: 어림 범위와 매물 가격이 모두 들어오게 양쪽에 여유를 둔다
+    const lo = Math.min(e.lo, x.price || e.lo), hi = Math.max(e.hi, x.price || e.hi), pad = (hi - lo) * 0.12 || 1;
+    const at = (v) => `${(((v - lo + pad) / (hi - lo + pad * 2)) * 100).toFixed(2)}%`;
+    box.querySelector('.ask-out').innerHTML = `<p class="ask-head">${head}</p><p class="ask-body">${body}</p>${e.age >= 120 ? `<p class="ask-body">마지막 거래가 ${Math.floor(e.age / 30)}개월 전이라 더 빗나갈 수 있어요.</p>` : ''}
+      <div class="ask-bar" aria-hidden="true"><span class="ask-range" style="left:${at(e.lo)};right:calc(100% - ${at(e.hi)})"></span><span class="ask-mid" style="left:${at(e.mid)}"></span>${j ? `<span class="ask-mark" style="left:${at(x.price)}"></span>` : ''}</div>
+      <dl class="ask-key"><div><dt><i class="ask-range"></i>어림 범위</dt><dd class="num">${fmtEok(e.lo)} ~ ${fmtEok(e.hi)}</dd></div><div><dt><i class="ask-mid"></i>어림값</dt><dd class="num">${fmtEok(e.mid)}</dd></div>${j ? `<div><dt><i class="ask-mark"></i>매물</dt><dd class="num">${fmtEok(x.price)}</dd></div>` : ''}</dl>`;
+    box.querySelector('.ask-why').innerHTML = `<div class="table-wrap"><table><thead><tr><th class="l">계약일</th><th>층</th><th>거래가</th><th>오늘${x.floor ? ` ${x.floor}층` : ''} 값으로</th></tr></thead><tbody>${e.used.map((r) => `<tr><td class="l">${r.date.slice(2).replace(/-/g, '.')}</td><td>${r.floor}</td><td>${fmtEok(r.price)}</td><td>${fmtEok(r.now)}</td></tr>`).join('')}</tbody></table></div>
+      <ul class="pf-notes muted">
+        <li>최근 ${e.months}개월 거래 ${e.n}건 가운데 마지막 ${e.used.length}건을 썼어요. 계약한 뒤 지역 가격이 움직인 만큼과 층 차이를 더하거나 뺐어요.${x.floor ? '' : ' 층을 넣지 않으면 10~15층으로 봐요.'}</li>
+        <li>같은 방법으로 이 지역의 지난 거래 ${e.test.n.toLocaleString()}건을 맞혀 보니 열에 여덟이 이 범위 안이었어요.</li>
+        <li>향, 동 위치, 수리 상태는 자료에 없어 넣지 못했어요. 시장이 갑자기 꺾이거나 뛸 때는 많이 빗나갈 수 있어요.</li>
+        <li>넣은 가격과 층은 저장하거나 보내지 않아요.</li></ul>`;
+    return j ? `${head}. ${pct}.` : `${head}.`;
+  };
+  let timer;
+  form.addEventListener('input', () => { const t = draw(); clearTimeout(timer); timer = setTimeout(() => { status.textContent = t; }, 700); }); // 글자마다 읽지 않게 멈춘 뒤에 알린다
+  form.addEventListener('submit', (ev) => { ev.preventDefault(); form.querySelector('[aria-invalid="true"]')?.focus(); });
+  draw();
+}
+
 // ---------- 지역 상세: 한국부동산원 주간지수·매입자 거주지 ----------
 // 전세 보기: 주간 전세지수만 보이고, 매매 기준인 외지인 매입 비중은 뺀다
 function rebCards(code, region) {
@@ -3057,6 +3146,7 @@ async function viewApt(code, key, id) {
         <div class="kpi"><div class="label">전세 시세</div><div class="value num">${fmtEok(jRecent)}</div><div class="hint">전세가율 ${fmtPct(ind.jeonseRatio, 0)} · 갭 ${jRecent && recent ? fmtEok(recent - jRecent) : '–'}${jeonse.length ? `<br>최근 ${Math.min(5, jeonse.length)}건: ${leaseMix(jeonse.slice(-5))}` : ''}${jCalc ? `<br><a href="#/me/jeonse/${Math.round(jRecent)}/${areaSel}/${Math.min(5, jeonse.length)}/${jeonse[jeonse.length - 1].date}">전세로 계산</a>` : ''}</div></div>
         ${ind.phase ? `<div class="kpi"><div class="label">단지 국면</div><div class="value" style="font-size:16px;margin-top:6px">${phaseChip(ind.phase)}</div><div class="hint">거래가 적은 단지는 지역 국면도 함께 보세요</div></div>` : ''}
       </div>
+      <div id="askCard"><div class="card ask-wait"><h2>부르는 값이 비싼가요?</h2><p class="muted">최근 거래와 견주는 중…</p></div></div>
       <div class="card">
         <div class="tv-head">
           <div class="tv-label">${fmtArea(areaSel)} 매매가 <span class="muted">6개월 이동평균</span> ${tip('점 하나가 실거래 1건이고, 빨간 테두리는 신고가(같은 평형 이전 최고가를 넘은 거래)예요. 점을 누르면 그 거래의 상세 정보가 나오고, 카드에서 기준으로 잡으면 다른 거래·시점의 등락률을 보여줘요. 월봉은 그 달 첫 거래→마지막 거래가 몸통, 최저~최고가 꼬리예요 (전세 월봉은 오른 달은 채움, 내린 달은 속 빈 막대). 아래 칸은 월별 매매 건수. 1~3층을 끄면 점·월봉·건수에서만 빠지고 이동평균은 그대로예요.')}</div>
@@ -3090,6 +3180,7 @@ async function viewApt(code, key, id) {
           ${jeonse.slice(-25).reverse().map((t) => `<tr><td class="l">${t.date.slice(2).replace(/-/g, '.')}</td><td>${t.floor}</td><td>${fmtEok(t.deposit)}</td>${leaseCell(t)}${srcName ? `<td class="l muted">${esc(t.sourceApt || t.apt)}</td>` : ''}</tr>`).join('') || '<tr><td class="l muted" colspan="5">전세 거래 없음</td></tr>'}
         </tbody></table>${moreRows(Math.min(jeonse.length, 25))}</div>
       </div>`;
+    askingCard(code, key, areaSel, id);
 
     aptChart(sel, trades, jeonse, '매매', pols, { half, budget });
   }
@@ -4255,6 +4346,7 @@ async function viewProfile([preCode, prePrice, preArea, preJeonse, preN, preDate
       ${pfMoney('assets', '순자산 (부부 합산)', p.assets, '부동산·보증금·예금·자동차 등에서 빚을 뺀 금액이에요. 디딤돌·신생아 특례 대출의 자산 요건을 판정할 때만 써요.')}
     </div><div class="pf-checks">
       ${pfCheck('firstTime', '생애최초 주택 구입', p.firstTime, '세대원 모두 지금까지 주택을 가진 적이 없을 때예요. 규제지역에서 더 많이 빌릴 수 있고, 12억 이하 집은 취득세도 깎아 줘요.')}
+      ${pfCheck('under40', '집을 살 때 40세 미만', p.under40, '생애최초로 사는 집의 취득세를 200만 원 대신 300만 원까지 깎아 줘요. 둘이 함께 사면 합쳐서 300만 원이에요.')}
       ${pfCheck('live', '실거주 목적', p.live, '토지거래허가구역에서는 실거주 의무가 있고, 생애최초 대출은 전입 의무가 있어요.')}
       ${pfCheck('married', '기혼', p.married)}
       ${pfCheck('newborn', '최근 2년 안 출산', p.newborn, '신생아 특례 대출 자격을 판정할 때 써요.')}
@@ -4596,7 +4688,7 @@ function profileCalc(Ln, Pf, getProfile) {
       <div class="pf-tables"><table><thead><tr><th class="l">항목</th><th>금액</th></tr></thead><tbody>
           ${row('집값', fmtEok(r.price))}
           ${row('대출로 내는 돈', `−${fmtEok(r.loan)}`)}
-          ${row(`취득세 ${t.rate}%${t.relief ? ` <span class="muted">(생애최초 감면 −${fmtMan(t.relief)})</span>` : ''}`, fmtMan(t.tax - t.relief))}
+          ${row(`취득세 ${t.rate}%${t.relief ? ` <span class="muted">(생애최초 감면 −${fmtMan(t.relief)}${!getProfile().under40 && t.relief === R.firstTimeRelief.cap ? `, 40세 미만이면 −${fmtMan(Math.min(R.firstTimeRelief.capUnder40, t.tax))}` : ''})</span>` : ''}`, fmtMan(t.tax - t.relief))}
           ${row('지방교육세', fmtMan(t.edu))}
           ${t.rural ? row('농어촌특별세 (85㎡ 초과)', fmtMan(t.rural)) : ''}
           ${row(`중개 수수료 <span class="muted">(법정 최대 ${(r.broker.rate * 100).toFixed(1)}%, 부가세 별도일 수 있음)</span>`, fmtMan(r.broker.fee))}
