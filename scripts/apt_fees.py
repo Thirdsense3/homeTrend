@@ -116,11 +116,12 @@ def fee(months, area, last12):
     mid = {id(s): statistics.median(s.values()) for s in (use, run)}
     ok = [ym for ym in use if all(mid[id(s)] > 0 and mid[id(s)] / 4 <= s[ym] <= mid[id(s)] * 4 for s in (use, run))]
     part = lambda ms: [ym for ym in ok if int(ym[4:]) in ms]
-    summer, winter = part((6, 7, 8)), part((12, 1, 2))
+    summer, winter, rest = part((6, 7, 8)), part((12, 1, 2)), part((3, 4, 5, 9, 10, 11))
     if len(ok) < MIN_MONTHS or len(summer) < 2 or len(winter) < 2: return None
     mean = lambda s, yms: statistics.mean(s[ym] for ym in yms)
     bits = sum(b for k, b in USE.items() if sum(have[k, ym] for ym in ok) >= (2 if k == '난방비' else len(ok) / 2))
-    u, r = mean(use, ok), mean(run, ok)
+    # 난방비는 철마다 크게 달라, 겨울 한 달이 빠지면 단순 평균이 낮아진다 → 철마다 평균을 내서 달수대로 합친다
+    u, r = (mean(use, summer) * 3 + mean(use, winter) * 3 + mean(use, rest) * 6) / 12, mean(run, ok)
     if not (100 <= u <= 6000 and 50 <= r <= 5000): return None
     return bits, round(u), round(r), round(mean(use, summer)), round(mean(use, winter))
 

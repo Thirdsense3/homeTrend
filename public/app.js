@@ -2472,7 +2472,7 @@ const PUB_RULE = '실거래 자료에는 공공임대 표시가 없어 보증금
 // '공공임대로 보이는 계약 3건과 같은 날 10건 이상 몰린 계약 12건'
 function offCount(rows) {
   const pub = rows.filter((t) => t.pub).length, bulk = rows.filter((t) => t.bulk && !t.pub).length;
-  return [pub && `공공임대로 보이는 계약 ${pub.toLocaleString()}건`, bulk && `같은 날 10건 넘게 몰린 계약 ${bulk.toLocaleString()}건`].filter(Boolean).join('과 ');
+  return [pub && `공공임대로 보이는 계약 ${pub.toLocaleString()}건`, bulk && `같은 날 10건 이상 몰린 계약 ${bulk.toLocaleString()}건`].filter(Boolean).join('과 ');
 }
 const offNote = (rows) => { const c = offCount(rows); return c ? `<p class="muted tv-note">${c}은 시세에서 뺐어요. ${rows.some((t) => t.pub) ? tip(PUB_RULE) : ''}</p>` : ''; };
 // 시세로 볼 전세가 없는 까닭
@@ -4499,7 +4499,7 @@ async function viewProfile([preCode, prePrice, preArea, preJeonse, preN, preDate
       code: preCode, price: Math.round(Number(prePrice)), over85: Number(preArea) > 85, jeonse: deposit,
       jeonseRef: deposit && Number.isInteger(n) && n > 0 && /^\d{4}-\d{2}-\d{2}$/.test(preDate || '') ? { n, date: preDate } : null,
       // 보유세에 쓸 공시가격도 이 단지·면적 것으로 바꾼다. 공시가격은 계산 화면을 연 뒤에 받아 채운다
-      official: null, officialRef: null, place: prePlace && Number(preArea) > 0 ? { at: prePlace, area: preArea } : null,
+      official: null, officialRef: null, place: /^[^|]+\|[^|]*\|[^|]+$/.test(prePlace || '') && Number(preArea) > 0 ? { at: prePlace, area: preArea } : null,
     });
     history.replaceState(history.state, '', '#/me');
   }
