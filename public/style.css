@@ -462,6 +462,9 @@ ul.changes a { color: var(--link); text-decoration: none; }
 .pf-calc { margin-top: 16px; }
 .pf-mode { margin-top: 16px; }
 .pf-mode + .pf-calc { margin-top: 8px; }
+.j-kind { margin-bottom: 12px; }
+.j-owned { margin-top: 12px; }
+.j-owned ul { margin: 6px 0 0; padding-left: 18px; font-size: 14px; }
 .pf-calc #jeonseOut { margin-top: 16px; }
 .pf-more { margin-top: 12px; }
 .pf-more .pf-grid { margin-top: 12px; }
