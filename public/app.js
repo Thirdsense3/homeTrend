@@ -4780,12 +4780,12 @@ function jeonseCalc(Jn, Pf, getProfile) {
     if (balance == null) return '<p>지금 전세대출의 잔액을 ‘내 상황’에 넣으면, 연장하지 못할 때 필요한 돈을 계산해요.</p>';
     const need = input.renew ? Math.max(0, balance + to - current) : to + Jn.brokerageFee(to).fee;
     const have = input.renew ? s.profile.cash : s.funds;
-    if (!need) return '<p>갚을 전세대출이 없고 보증금도 오르지 않아 더 낼 돈은 없어요.</p>';
-    return `<p>${input.renew ? `전세대출을 연장하지 못하면 ${balance ? `지금 대출 ${fmtWon(balance)}을 갚고 ${to > current ? '오른 보증금을 내는' : '갱신하는'} 데` : '오른 보증금을 내는 데'}` : '대출 없이 들어가려면 보증금과 중개 수수료로'} <b>${fmtWon(Math.ceil(need))}</b>이 필요해요.${have == null ? '' : have >= need ? ` 가진 돈 ${fmtWon(have)}으로 낼 수 있어요.` : ` 가진 돈은 ${fmtWon(have)}이라 <b class="up">${fmtWon(Math.ceil(need - have))}</b>이 모자라요.`}</p>`;
+    if (!need) return balance ? `<p>전세대출을 연장하지 못해도, 돌려받는 보증금 ${fmtWon(current - to)}으로 지금 대출 ${fmtWon(balance)}을 갚을 수 있어요.</p>` : '<p>갚을 전세대출이 없고 보증금도 오르지 않아 더 낼 돈은 없어요.</p>';
+    return `<p>${input.renew ? `전세대출을 연장하지 못하면 ${balance ? `지금 대출 ${fmtWon(balance)}을 갚고 ${to > current ? '오른 보증금을 내는' : '갱신하는'} 데${to < current ? `, 돌려받는 보증금 ${fmtWon(current - to)}을 쓰고도` : ''}` : '오른 보증금을 내는 데'}` : '대출 없이 들어가려면 보증금과 중개 수수료로'} <b>${fmtWon(Math.ceil(need))}</b>이 필요해요.${have == null ? '' : have >= need ? ` 가진 돈 ${fmtWon(have)}으로 낼 수 있어요.` : ` 가진 돈은 ${fmtWon(have)}이라 <b class="up">${fmtWon(Math.ceil(need - have))}</b>이 모자라요.`}</p>`;
   }
   const blockedHtml = (s) => `<p class="pf-answer">지금은 전세대출을 새로 받거나 연장하기 어려워요.</p>
       ${cashOnly(s)}
-      <p>2027년 1월 1일부터, 가족이 아닌 사람에게 세를 준 수도권·규제지역 아파트 1채만 있고 그 집에 산 적이 없으면 전세대출이 원칙적으로 막혔어요. 아래에 해당하면 은행에 먼저 물어보세요.</p>
+      <p>2027년 1월 1일부터, 부모·조부모·자녀·손주가 아닌 사람에게 세를 준 수도권·규제지역 아파트 1채만 있고 그 집에 산 적이 없으면 전세대출이 원칙적으로 막혔어요. 아래에 해당하면 은행에 먼저 물어보세요.</p>
       <ul class="pf-notes">${['세입자가 있는 집을 사서, 앞으로 들어가 살아야 하는 의무가 있을 때', '세입자의 계약을 이어받아 집을 샀을 때 (그 계약이 끝날 때까지 연장만)', '지금 집주인이 보증금을 돌려주지 못할 때 (연장만)', '이사 날짜를 맞추려고 6개월 안으로 짧게 연장할 때'].map((x) => `<li>${x}</li>`).join('')}</ul>
       <p class="muted pf-fine">2026년 12월 31일까지 갱신 계약을 맺었다면 예전 기준을 적용한다고 알려져 있어요. <a href="${esc(Jn.RULES.sources['비거주 1주택자 제한(2026년 8월 대책)'])}" target="_blank" rel="noopener">정부 발표 보기</a></p>`;
 
