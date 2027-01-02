@@ -102,14 +102,15 @@ const routes = [
   // 전세 찾기 요약 (로드맵 30번). 계약 구분 없이 받아 둔 달은 신규를 가릴 수 없어 받지 않은 달처럼 누락으로 본다
   [/^\/api\/finder-jeonse$/, async () => {
     if (finderJeonseCache && Date.now() - finderJeonseCache.at < 60 * 60 * 1000) return finderJeonseCache.data;
-    const yms = [...monthRange(finder.MONTHS), currentYm()], from = finder.fromDate(yms.slice(0, -1)), out = {}, missing = [];
+    const yms = [...monthRange(finder.MONTHS), currentYm()], from = finder.fromDate(yms.slice(0, -1)), out = {}, missing = [], long = [...monthRange(finder.PUB_MONTHS), currentYm()];
     for (const r of regions) {
-      const months = await Promise.all(yms.map((ym) => cachedMonth('rent', r.code, ym)));
-      if (months.some((m, i) => !m || lacksLease(yms[i], m))) missing.push(r.code);
+      // 공공임대로 보이는 계약은 빌드처럼 지난 2년의 전세와 매매로 가린다. 화면에 나오는 기간의 전세가 없을 때만 누락으로 본다
+      const [months, sales] = await Promise.all(['rent', 'trade'].map((kind) => Promise.all(long.map((ym) => cachedMonth(kind, r.code, ym)))));
+      if (yms.some((ym) => { const m = months[long.indexOf(ym)]; return !m || lacksLease(ym, m); })) missing.push(r.code);
       const rents = an.linkRents(r.code, months.flatMap((m) => m || []), (await cachedRange('trade', r.code, 36)).rows);
-      out[r.code] = finder.summarize(finder.newJeonse(rents, from), from);
+      out[r.code] = finder.summarize(finder.newJeonse(rents, from, sales.every(Boolean) ? sales.flat() : null), from);
     }
-    const data = finder.file(out, { from, partial: currentYm(), missing });
+    const data = finder.file(out, { from, partial: currentYm(), missing, pubMarked: true });
     if (!missing.length) finderJeonseCache = { at: Date.now(), data };
     return data;
   }],
