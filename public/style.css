@@ -778,3 +778,8 @@ main:focus { outline: none; }
   .tl-links button[hidden], .feed-regions:not(.all) .extra { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition-duration: 0.01ms !important; } }
+/* 공시가격과 보유세 (로드맵 32번) */
+.hold-kpis { margin-bottom: 8px; }
+.hold-more summary { cursor: pointer; font-size: 14px; color: var(--ink-2); padding: 12px 0; }
+.hold-more table { max-width: 560px; }
+.hold-more td.l.muted { white-space: normal; }

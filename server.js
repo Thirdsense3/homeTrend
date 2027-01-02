@@ -12,6 +12,7 @@ const supply = require('./lib/supply');
 const finder = require('./lib/finder');
 const score = require('./lib/score');
 const stock = require('./lib/stock');
+const holding = require('./lib/holding');
 const developments = require('./lib/developments');
 const renewal = require('./lib/renewal');
 const regions = require('./data/regions.json');
@@ -152,6 +153,12 @@ const routes = [
     return { license, attribution, apts: by[code] || {} };
   }],
 
+  // 단지·면적별 공시가격 (scripts/official_price.py로 만든 파일)
+  [/^\/api\/official\/(\d{5})$/, async ([code]) => {
+    if (!regionOf(code)) throw notFound();
+    return holding.publish(readData('official-prices.json'), code);
+  }],
+
   // 입주 예정 물량 (data/supply.csv + supply.json). 정책 자료처럼 매번 읽고 검사한다
   [/^\/api\/supply$/, async () => {
     const ym = currentYm();
@@ -176,7 +183,7 @@ function notFound(msg = 'not found') {
 
 function serveStatic(res, pathname) {
   // 분석 모듈은 서버와 브라우저가 같은 파일을 쓴다
-  const shared = ['/analyze.js', '/complexes.js', '/profile.js', '/vault.js', '/loan.js', '/jeonse.js', '/finder.js', '/nearby.js', '/score.js', '/memo.js', '/compare.js'].includes(pathname);
+  const shared = ['/analyze.js', '/complexes.js', '/profile.js', '/vault.js', '/loan.js', '/holding.js', '/jeonse.js', '/finder.js', '/nearby.js', '/score.js', '/memo.js', '/compare.js'].includes(pathname);
   const file = shared
     ? path.join(__dirname, 'lib', path.basename(pathname))
     : path.normalize(path.join(PUBLIC, pathname === '/' ? 'index.html' : pathname));
