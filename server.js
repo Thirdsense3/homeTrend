@@ -106,8 +106,8 @@ const routes = [
     for (const r of regions) {
       const months = await Promise.all(yms.map((ym) => cachedMonth('rent', r.code, ym)));
       if (months.some((m, i) => !m || lacksLease(yms[i], m))) missing.push(r.code);
-      const rents = an.linkRents(r.code, months.flatMap((m) => m || []), (await cachedRange('trade', r.code, 36)).rows);
-      out[r.code] = finder.summarize(finder.newJeonse(rents, from), from);
+      const trades = (await cachedRange('trade', r.code, 36)).rows, rents = an.linkRents(r.code, months.flatMap((m) => m || []), trades);
+      out[r.code] = finder.summarize(finder.newJeonse(rents, from, trades), from);
     }
     const data = finder.file(out, { from, partial: currentYm(), missing });
     if (!missing.length) finderJeonseCache = { at: Date.now(), data };

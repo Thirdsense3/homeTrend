@@ -4865,6 +4865,7 @@ const findStore = {
       scope: ok(v?.scope, ['all', '서울', '경기'], 'all'),
       sort: ok(v?.sort, FIND_SORTS.map(([k]) => k), 'under'),
       budget: Number.isFinite(v?.budget) && v.budget > 0 ? Math.round(v.budget) : null,
+      pub: v?.pub === true, // 전세 찾기에서 공공임대로 보이는 계약도 보기
       jeonseBudget: Number.isFinite(v?.jeonseBudget) && v.jeonseBudget > 0 ? Math.round(v.jeonseBudget) : null, // 전세 찾기에 넣은 보증금. 매매 예산과 섞지 않는다
     };
   },
@@ -5023,7 +5024,7 @@ async function viewFind(id) {
     const left = canCalc && !J ? Ln.evaluate(s, { ...optsFor(code, Fd.isOver85(x.band)), price: x.midUnder }).left : null;
     const on = watch.has(code, x.key);
     return `<tr>
-      <td class="l"><a href="#/a/${code}/${encodeURIComponent(x.key)}" data-open="${esc(x.key)}" data-area="${x.area}">${esc(x.apt)}</a><div class="muted find-sub">${esc(x.dong)}${x.built ? ` · ${x.built}년` : ''} · ${fmtArea(x.area, true)}</div></td>
+      <td class="l"><a href="#/a/${code}/${encodeURIComponent(x.key)}" data-open="${esc(x.key)}" data-area="${x.area}">${esc(x.apt)}</a><div class="muted find-sub">${esc(x.dong)}${x.built ? ` · ${x.built}년` : ''} · ${fmtArea(x.area, true)}</div>${J && x.pub ? `<span class="tag">공공임대로 보임${x.pub < x.under ? ` ${x.pub}건` : ''}</span>` : ''}</td>
       <td data-label="${word()} 이하 / 전체"><b>${x.under}</b> / ${x.total}건</td>
       <td data-label="${range1}">${range(x.min, x.max)}</td>
       <td data-label="마지막 계약">${fmtDate(x.last)}${isPart(x.last) ? '<span class="muted">*</span>' : ''}</td>
@@ -5062,7 +5063,7 @@ async function viewFind(id) {
     document.getElementById('findBudget').innerHTML = budgetHtml();
     if (badBudget) { results = []; out.innerHTML = `<p class="card muted">${J ? '보증금을 만원 단위 숫자로 넣어 주세요. 4억이면 40000이에요' : '예산을 만원 단위 숫자로 넣어 주세요. 8억이면 80000이에요'}. 비우면 내 조건으로 계산해요.</p>`; return; }
     if (!typed() && !canCalc) { results = []; out.innerHTML = ''; return; }
-    const all = Fd.search(data, { band: input.band, codes: inScope().map((r) => r.code), limit });
+    const all = Fd.search(data, { band: input.band, codes: inScope().map((r) => r.code), limit, pub: !J || input.pub });
     // 단지 줄의 면적은 상한 이하로 가장 많이 거래된 면적이고, 중간값도 그 면적 거래로 구한다. 금액과 다른 면적으로 계산하거나 저장하지 않게
     results = all.filter((r) => r.under).sort(sorters[input.sort]).map((r) => ({ ...r, items: r.items.map((x) => ({ ...x, area: x.areaUnder, midUnder: x.midAreaUnder })) }));
     const none = all.filter((r) => !r.under);
@@ -5070,7 +5071,8 @@ async function viewFind(id) {
     const lost = all.filter((r) => data.missing.includes(r.code)).map((r) => esc(short(regionOf(r.code).name)));
     const bandText = input.band === 'all' ? '모든 면적' : `전용 ${bandName(input.band)}`;
     out.innerHTML = `<p class="lead" role="status">${fmtDate(data.from)}부터 ${bandText}에서 ${J && !typed() ? `가능 보증금(${fmtEok(ctx.top.deposit)})` : word()} 이하로 ${J ? '새로 계약한 전세가' : '체결된 거래가'} 있었던 곳은 <b>${results.length}개 지역, ${sum('aptsUnder').toLocaleString()}개 단지</b>예요. <span class="muted">(전체 ${sum('total').toLocaleString()}건 중 ${sum('under').toLocaleString()}건)</span></p>
-      <p class="find-past"><b>지난 ${J ? '계약이며, 지금 나온 전세' : '거래이며, 지금 살 수 있는'} 매물이 아니에요.</b> 현재 매물과 호가는 단지 화면의 링크에서 확인하세요.${J ? ' 공공임대처럼 입주 자격을 따지는 단지도 섞여 있을 수 있어요.' : ''}</p>
+      <p class="find-past"><b>지난 ${J ? '계약이며, 지금 나온 전세' : '거래이며, 지금 살 수 있는'} 매물이 아니에요.</b> 현재 매물과 호가는 단지 화면의 링크에서 확인하세요.</p>
+      ${J && sum('hidden') ? `<p class="muted">입주 자격을 따지는 공공임대로 보이는 계약 ${sum('hidden').toLocaleString()}건은 뺐어요. 위에서 켜면 함께 볼 수 있어요.</p>` : ''}
       ${lost.length ? `<p class="find-past">거래 자료를 다 받지 못한 지역이 있어 실제보다 적게 나올 수 있어요: ${lost.length > 8 ? `${lost.slice(0, 8).join(', ')} 외 ${lost.length - 8}곳` : lost.join(', ')}</p>` : ''}
       ${results.map(regionHtml).join('') || `<p class="card muted">이 조건으로는 ${word()} 이하로 ${J ? '새로 계약한 전세가' : '체결된 거래가'} 없어요. 면적대나 지역을 넓혀 보세요.</p>`}
       ${results.length && none.length ? `<p class="muted pf-fine">${word()} 이하 ${J ? '신규 전세가' : '거래가'} 없던 지역: ${none.map((r) => `${esc(short(regionOf(r.code).name))}${data.missing.includes(r.code) ? ' (일부 달 자료 누락)' : ''}`).join(', ')}</p>` : ''}
@@ -5078,6 +5080,7 @@ async function viewFind(id) {
         <li>최근 ${data.months}개월과 이번 달에 새로 맺은 전세예요. 갱신 계약은 살던 사람의 보증금이라 뺐고, 신규인지 적혀 있지 않은 계약도 뺐어요.</li>
         <li>이번 달과 지난달 계약은 신고가 끝나지 않아 더 늘 수 있어요. *는 이번 달 계약이에요.</li>
         <li>같은 날 한 단지에서 10건 이상 맺은 계약은 뺐어요. 한 단지의 같은 면적대에 새 계약이 5건 이상이면, 보증금이 ㎡당 중간값의 절반보다 낮은 계약도 뺐어요.</li>
+        <li>실거래 자료에는 공공임대 표시가 없어 보증금으로 짐작해요. 같은 단지·면적에서 4억 5,006만원처럼 딱 떨어지지 않는 금액이 두 번 이상 똑같이 나오면 장기전세 같은 공공임대로 봐요. 그래서 공공임대가 일부 남아 있거나 일반 전세가 빠질 수 있어요.</li>
         <li>빌릴 돈은 줄에 적힌 면적의 ${word()} 이하 계약 중간값에서 가진 돈을 모두 쓰고 모자란 금액이에요.</li>
         ${state.supply ? `<li>입주 예정은 지역 전체의 분양·임대를 더한 추정치예요 (${fmtDate(state.supply.asOf)} 기준).</li>` : ''}
       </ul></details>
@@ -5097,6 +5100,7 @@ async function viewFind(id) {
       <label class="pf-field"><span>지역</span><select name="scope">${opt('all', '서울 + 경기', input.scope)}${opt('서울', '서울', input.scope)}${opt('경기', '경기', input.scope)}</select></label>
       <label class="pf-field"><span>${J ? '찾을 보증금' : '찾을 예산'} (선택)</span><span class="pf-input"><input type="text" inputmode="numeric" name="budget" value="${typed() ?? ''}" placeholder="비우면 내 조건으로 계산" autocomplete="off" aria-describedby="findEok"><em>만원</em></span><small class="muted" id="findEok" aria-live="polite">${moneyHint()}</small></label>
       <label class="pf-field"><span>정렬</span><select name="sort">${FIND_SORTS.map(([v, l]) => opt(v, J ? l.replace('가격', '보증금').replace('거래', '계약') : l, input.sort)).join('')}</select></label>
+      ${J ? `<label class="pf-check find-pub"><input type="checkbox" name="pub" ${input.pub ? 'checked' : ''}> 공공임대로 보이는 계약도 보기</label>` : ''}
     </form><div id="findBudget"></div></section>
     <div id="findOut"></div>`;
   const form = document.getElementById('findForm');
@@ -5108,7 +5112,7 @@ async function viewFind(id) {
       badBudget = !!value.trim() && !typed();
       e.target.setAttribute('aria-invalid', badBudget);
       document.getElementById('findEok').textContent = badBudget ? '만원 단위 숫자로 넣어 주세요' : moneyHint();
-    } else input[name] = value;
+    } else input[name] = name === 'pub' ? e.target.checked : value;
     const k = name === 'budget' ? budgetKey : name;
     findStore.set({ [k]: input[k] });
     full.clear();

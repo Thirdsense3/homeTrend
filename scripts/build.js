@@ -164,7 +164,7 @@ function write(rel, data) {
     finderRegions[r.code] = finder.summarize(an.markBulk(all).filter((t) => !t.bulk), finderFrom);
     if (tradeMonths.slice(-finder.MONTHS - 1).some((m) => !m.ok)) finderMissing.push(r.code);
     // 전세 찾기 요약 (로드맵 30번): 같은 기간의 신규 전세. 계약 구분 없이 받아 둔 달은 신규를 가릴 수 없어 누락으로 본다
-    jeonseRegions[r.code] = finder.summarize(finder.newJeonse(allRents, finderFrom), finderFrom);
+    jeonseRegions[r.code] = finder.summarize(finder.newJeonse(allRents, finderFrom, known), finderFrom);
     if (rentMonths.slice(-finder.MONTHS - 1).some((m) => !m.ok || lacksLease(m.ym, m.rows))) jeonseMissing.push(r.code);
     // 지표(고점·장기 평균 거래량)는 받은 기간 전체로 계산하고, 스파크라인·궤적용 시계열만 잘라 보낸다
     const { series, indicators } = an.regionSummary(yms, trades, rents);
