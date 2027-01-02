@@ -4243,7 +4243,7 @@ async function viewProfile([preCode, prePrice, preArea, preJeonse, preN, preDate
       <div id="pfSummary">${summaryHtml()}</div>
       <details id="pfInputs" ${needInput ? 'open' : ''}><summary>내 상황 입력·고치기</summary>
         <form id="pfForm" autocomplete="off">${form()}</form></details></section>
-    <div class="seg pf-mode" id="pfMode" role="group" aria-label="무엇을 계산할까요"><button type="button" data-m="sale">집을 살 때</button><button type="button" data-m="jeonse">전세로 들어갈 때</button></div>
+    <div class="seg pf-mode" id="pfMode" role="group" aria-label="무엇을 계산할까요"><button type="button" data-m="sale">집을 살 때</button><button type="button" data-m="jeonse">전세로 살 때</button></div>
     <section class="card pf-calc" id="pfCalc"></section>
     ${sync.available() ? '<section class="card pf-vault" id="pfVault"></section>' : ''}`;
   const formEl = app.querySelector('#pfForm');
@@ -4277,12 +4277,12 @@ async function viewProfile([preCode, prePrice, preArea, preJeonse, preN, preDate
   if (preCode === 'jeonse' && Number(prePrice) > 0) { // #/me/jeonse/<보증금>/<면적>/<건수>/<마지막 계약일>
     const n = Number(preJeonse);
     jeonse.set({
-      on: true, deposit: Math.round(Number(prePrice)), size: Number(preArea) > 85 ? 'l' : Number(preArea) <= 60 ? 's' : 'm',
+      on: true, renew: false, deposit: Math.round(Number(prePrice)), size: Number(preArea) > 85 ? 'l' : Number(preArea) <= 60 ? 's' : 'm',
       ref: Number.isInteger(n) && n > 0 && /^\d{4}-\d{2}-\d{2}$/.test(preN || '') ? { n, date: preN } : null,
     });
     history.replaceState(history.state, '', '#/me');
   } else if (preCode === 'jeonse') { // 전세 찾기에서 금액 없이 넘어온다
-    jeonse.set({ on: true });
+    jeonse.set({ on: true, renew: false });
     history.replaceState(history.state, '', '#/me');
   } else if (preCode && regionOf(preCode) && Number(prePrice) > 0) {
     // 전세 시세도 같은 단지·면적 값으로 바꾼다. 넘어온 값이 없으면 이전 단지의 값을 지운다
@@ -4648,6 +4648,9 @@ const jeonseStore = {
       net: v?.net === true ? true : null, // 예전 답 (profileStore.get이 읽는다)
       deposit: num(v?.deposit, 1, 1e7), rate: num(v?.rate, 0, 30), size: ['s', 'm', 'l'].includes(v?.size) ? v.size : 'm',
       age: Object.hasOwn(window.Jeonse.AGES, v?.age) ? v.age : null,
+      renew: v?.renew === true, // 지금 집 갱신을 골랐는지
+      current: num(v?.current, 1, 1e7), next: num(v?.next, 1, 1e7), // 갱신: 지금 보증금, 갱신할 보증금
+      rented: typeof v?.rented === 'boolean' ? v.rented : null, // 가진 집 1채가 전세대출이 막히는 집인지 (null: 답 안 함)
       ref: Number.isInteger(ref?.n) && ref.n > 0 && /^\d{4}-\d{2}-\d{2}$/.test(ref.date || '') ? { n: ref.n, date: ref.date } : null,
     };
   },
@@ -4668,6 +4671,7 @@ function jeonseCalc(Jn, Pf, getProfile) {
   const pct = (x) => `${Math.round(x * 100) / 100}%`;
 
   // 은행 대출을 최대로 받아도 모자랄 때: 방법마다 이 사람의 숫자와 조건. 어느 것이 낫다고 권하지 않는다
+  const isRenew = (opts) => opts.current != null;
   function waysHtml(s, opts, top) {
     const w = Jn.ways(s, { ...opts, base: baseRef?.[1] ?? null });
     if (!w) return '';
@@ -4679,7 +4683,7 @@ function jeonseCalc(Jn, Pf, getProfile) {
     const h = w.rent, c = w.credit, b = w.both;
     const rentBody = w.conv == null ? '<p>한국은행 기준금리를 불러오지 못해 월세를 계산하지 못했어요.</p>'
       : !h ? '<p>가진 돈이 적어 보증금을 낮춰도 계산이 맞지 않아요.</p>'
-        : `<p>보증금을 <b>${fmtWon(h.deposit)}</b>으로 낮추고 월세를 <b>${won(h.rent)}</b>쯤 내면 지금 가진 돈으로 맞아요.</p><p>대출 이자까지 한 달에 <b>${won(h.monthly)}</b>${share(h.monthly)}이에요.</p>`;
+        : `<p>${isRenew(opts) ? `보증금은 <b>${fmtWon(h.deposit)}</b>${h.deposit > opts.current ? '까지만 올리고' : ' 그대로 두고'}` : `보증금을 <b>${fmtWon(h.deposit)}</b>으로 낮추고`} 월세를 <b>${won(h.rent)}</b>쯤 내면 지금 가진 돈으로 맞아요.</p><p>대출 이자까지 한 달에 <b>${won(h.monthly)}</b>${share(h.monthly)}이에요.</p>`;
     const creditBody = !c ? '<p>신용대출은 연소득 안에서만 받을 수 있어요. ‘내 상황’에 본인 연소득을 넣으면 계산해요.</p>'
       : c.unknown ? '<p>지금 쓰는 신용대출의 잔액이 비어 있어 얼마나 더 받을 수 있는지 알 수 없어요. ‘내 상황’에 잔액을 넣어 주세요.</p>'
       : !c.room ? '<p>지금 쓰는 신용대출이 연소득만큼 있어 더 받기 어려워요.</p>'
@@ -4690,12 +4694,12 @@ function jeonseCalc(Jn, Pf, getProfile) {
       <p class="muted pf-lead">은행 전세대출을 최대로 받은 다음에 쓸 수 있는 방법이에요. 여러 방법을 섞어도 돼요.</p>
       <div class="pf-policies">
         ${card('보증금 일부를 월세로 내기', rentBody, 'rent', [
-    `월세는 낮춘 보증금에 ${w.conv == null ? '' : `연 ${pct(w.conv)}를 `}곱해 계산했어요. 있던 보증금을 월세로 바꿀 때 법에서 정한 상한(기준금리 + ${R.add}%p${baseRef ? `, ${fmtYm(baseRef[0])} 기준금리 ${baseRef[1]}%` : ''})이에요. 새 계약의 월세는 집주인과 정하기 나름이라 더 높을 수 있어요.`,
+    `월세는 낮춘 보증금에 ${w.conv == null ? '' : `연 ${pct(w.conv)}를 `}곱해 계산했어요. 있던 보증금을 월세로 바꿀 때 법에서 정한 상한(기준금리 + ${R.add}%p${baseRef ? `, ${fmtYm(baseRef[0])} 기준금리 ${baseRef[1]}%` : ''})이에요. ${isRenew(opts) ? '월세로 바꾸려면 집주인도 동의해야 해요.' : '새 계약의 월세는 집주인과 정하기 나름이라 더 높을 수 있어요.'}`,
     '월세는 돌려받지 못하는 돈이에요. 이자와 더한 금액을 매달 낼 수 있는지 보세요.',
   ])}
         ${card('신용대출을 함께 받기', creditBody, 'credit', [
     `한도는 사람마다 연소득 이내예요. 은행이 더 낮은 한도를 두기도 해요.${c?.used ? ` 지금 신용대출 ${fmtWon(c.used)}은 뺐어요.` : ''}`,
-    '다른 빚이 많으면 소득 대비 상환액 심사(DSR)로 더 줄어요. 신용대출은 원금을 나눠 갚는 조건이면 매달 내는 돈이 여기 나온 이자보다 커요.',
+    `${s.profile.homes === 1 ? `집이 1채 있으면 전세대출 이자도 DSR에 들어가서, 신용대출 원금을 ${Jn.RULES.oneHome.creditYears}년에 나눠 갚는다고 보고 전세대출이 줄어드는 만큼 계산했어요. 신용대출 자체의 DSR 심사는 따로 받아야 해요.` : '다른 빚이 많으면 소득 대비 상환액 심사(DSR)로 더 줄어요.'} 신용대출은 원금을 나눠 갚는 조건이면 매달 내는 돈이 여기 나온 이자보다 커요.`,
     '신용대출과 전세대출은 서로의 한도를 줄일 수 있어요. 함께 받을 계획이면 은행에 미리 알리고 상담하세요.',
   ])}
         ${card('부모·조부모에게 받거나 빌리기', `<p>성인은 ${F.giftYears}년 동안 모두 <b>${fmtWon(F.gift)}</b>까지 증여세 없이 받을 수 있어요. 혼인신고 전후 ${F.weddingYears}년이나 아이가 태어난 뒤 ${F.weddingYears}년 안이면 <b>${fmtWon(F.wedding)}</b>을 더 받을 수 있어요.</p>`, 'family', [
@@ -4703,7 +4707,10 @@ function jeonseCalc(Jn, Pf, getProfile) {
     `빌릴 때 이자를 내지 않으면, 연 ${F.loanRate}%로 계산한 이자가 1년에 ${fmtWon(F.loanGain)} 이상일 때 그 이자를 증여로 봐요. 무이자라면 ${fmtWon(Jn.familyLoan())}까지가 그 아래예요.`,
     '빌린 돈으로 인정받으려면 차용증을 쓰고 계좌로 갚은 기록을 남겨야 해요. 갚을 수 없는 금액이면 빌린 돈도 증여로 볼 수 있어요.',
   ])}
-        ${card('보증금이 더 낮은 집 보기', top?.deposit > 0 ? `<p>가진 돈과 은행 전세대출만으로 들어갈 수 있는 가장 비싼 전세는 보증금 <b>${fmtWon(top.deposit)}</b> 정도예요.${top.incomeMissing ? ' 본인 소득을 넣지 않아 소득 기준은 빠졌어요.' : ''} <a href="#/find/jeonse">전세 찾기 →</a></p>` : '<p>지금 가진 돈으로는 중개 수수료와 보증금의 내 몫을 내기 어려워요.</p>', 'lower', [
+        ${isRenew(opts) ? card('보증금을 덜 올리기', `<p>가진 돈과 은행 전세대출로 낼 수 있는 보증금은 <b>${fmtWon(top.deposit)}</b>까지예요.${top.incomeMissing ? ' 본인 소득을 넣지 않아 소득 기준은 빠졌어요.' : ''}</p>`, 'lower', [
+    `계약갱신요구권을 쓰면 집주인은 보증금을 ${pct(Jn.RULES.renew.maxUp * 100)}까지만 올릴 수 있어요. 이미 한 번 썼거나 집주인이 직접 들어와 살 때는 쓸 수 없어요.`,
+    '계약갱신요구권은 계약이 끝나기 6개월 전부터 2개월 전까지 집주인에게 알려야 해요.',
+  ]) : card('보증금이 더 낮은 집 보기', top?.deposit > 0 ? `<p>가진 돈과 은행 전세대출만으로 들어갈 수 있는 가장 비싼 전세는 보증금 <b>${fmtWon(top.deposit)}</b> 정도예요.${top.incomeMissing ? ' 본인 소득을 넣지 않아 소득 기준은 빠졌어요.' : ''} <a href="#/find/jeonse">전세 찾기 →</a></p>` : '<p>지금 가진 돈으로는 중개 수수료와 보증금의 내 몫을 내기 어려워요.</p>', 'lower', [
     '단지 화면에서 전세 보기로 바꾸면 평형별 최근 전세 계약을 볼 수 있어요.',
     `보증금이 ${fmtWon(Jn.RULES.bank.maxDeposit)} 이하면 보증금 반환보증이 함께 들어 있는 주택도시보증공사 대출도 쓸 수 있어요.`,
   ])}
@@ -4711,6 +4718,8 @@ function jeonseCalc(Jn, Pf, getProfile) {
   }
 
   function fundsHtml(s) {
+    if (s.profile.homes > 0) return `<h3 class="pf-sub">나라에서 지원하는 전세대출도 받을 수 있나요?</h3>
+      <p class="muted pf-lead">버팀목 같은 지원 대출은 세대원 모두 집이 없어야 받을 수 있어서, 집이 있으면 쓸 수 없어요.</p>`;
     const maxFund = Math.max(...Object.values(Jn.RULES.funds).map((x) => Math.max(x.deposit || 0, x.depositPlus || 0)));
     if (input.deposit > maxFund) return `<h3 class="pf-sub">나라에서 지원하는 전세대출도 받을 수 있나요?</h3>
       <p class="muted pf-lead">버팀목 같은 지원 대출은 보증금이 가장 높은 상품도 ${fmtWon(maxFund)}까지라 이 전세에는 쓸 수 없어요.</p>`;
@@ -4738,15 +4747,114 @@ function jeonseCalc(Jn, Pf, getProfile) {
       <p class="muted pf-fine">소득은 합산 선택과 관계없이 부부 소득을 더해서 봤어요. 금리는 자녀 수 등에 따른 우대를 빼기 전이에요. 세대주·신용 요건은 판정하지 않아요. 보증 심사에서 소득과 빚에 따라 한도가 더 줄 수 있어요.</p>`;
   }
 
+  const BAD_RATE = '<p class="sync-warn">금리를 0부터 30 사이 숫자로 넣어 주세요. 소수점은 쉼표가 아니라 점으로 적어요(예: 3.5).</p>';
+  const sourcesHtml = () => Object.entries(Jn.RULES.sources).map(([k, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(k)}</a>`).join(' · ');
+
+  // 대출 한도를 정한 기준 표
+  function limitsHtml(s, r) {
+    const p = s.profile, b = r.bank, P = r.plan, sgi = b.id === 'sgi';
+    const B = Jn.RULES.bank, G = Jn.RULES.sgi;
+    const lim = (k, label, v, how) => row(`${label}${b.binding === k ? ' <span class="tag high">대출을 정한 기준</span>' : ''}<div class="muted">${how}</div>`, v == null ? '–' : v === Infinity ? '제한 없음' : fmtEok(Math.floor(v)), b.binding === k ? 'bind' : '');
+    const S = B.special, O = r.other;
+    const who = sgi || b.one ? '' : b.who ? ` ${b.who} 우대를 적용했어요.` : ` 신혼부부(연소득 ${fmtWon(S.newlywed)} 이하)와 만 19~34세 청년가구(${fmtWon(S.youth)} 이하)는 90%예요.`;
+    const renew = P.balance != null;
+    return `<h3 class="pf-sub">왜 ${renew ? `${fmtWon(P.room)}까지만 더` : `${fmtWon(P.limit)}까지만`} 빌릴 수 있나요?</h3>
+      <p class="muted pf-lead">${renew ? `전세대출을 모두 더해 ${fmtWon(P.limit)}까지 받을 수 있어요. 여기서 지금 대출 ${fmtWon(P.balance)}을 뺀 금액과 오른 보증금 중 작은 쪽까지 더 빌릴 수 있어요. ` : ''}${r.incomeMissing ? '넣지 않은 소득 기준을 빼고, 아래에서 가장 작은 금액으로 봤어요.' : `아래 ${b.one ? '네' : '세'} 가지 중 가장 작은 금액까지 빌릴 수 있어요.`} ${sgi ? `서울보증보험 보증을 쓰는 KB국민은행 대출의 기준이고, 은행마다 다를 수 있어요.` : '주택도시보증공사 전세안심보증의 기준이에요.'}</p>
+      <div class="pf-tables"><table><thead><tr><th class="l">기준</th><th>빌릴 수 있는 금액</th></tr></thead><tbody>
+        ${lim('ratio', '보증금 기준', b.limits.ratio, `보증금의 ${b.ratio * 100}%까지예요.${who}`)}
+        ${lim('cap', '상품 최대 한도', b.limits.cap, b.one ? `집이 1채 있으면 수도권에서는 ${fmtWon(b.limits.cap)}까지예요. 가진 집이 어디에 있든 같아요.` : sgi ? `최대 ${fmtWon(b.limits.cap)}까지예요. 신용점수에 따라 더 낮을 수 있어요.` : `수도권은 ${fmtWon(b.limits.cap)}까지예요.${b.who ? '' : ` 신혼부부·청년가구 우대는 ${fmtWon(S.cap)}이에요.`}`)}
+        ${lim('interest', '소득 기준', b.limits.interest, b.limits.interest == null ? `${sgi ? '본인 ' : ''}소득을 넣어 주세요.` : `1년 이자를 ${sgi ? '신청하는 본인 소득' : '소득'}의 ${B.interestShare * 100}%까지로 봤어요. ${b.debt.year ? `지금 갚는 대출 이자 ${fmtWon(Math.round(b.debt.year))}을 빼면 ` : ''}새 전세대출 이자로 1년에 ${fmtWon(Math.round(b.room))}까지 낼 수 있어요.${sgi ? `${p.spouseIncome > 0 ? ' 배우자 소득은 더할 수 없어요.' : ''} 상품 안내에는 ‘소득대비 금융비용부담율 40% 이내’라고만 적혀 있어, 1년 이자로 어림한 금액이에요.` : ''}`)}
+        ${b.one ? lim('dsr', '소득 대비 상환액(DSR)', b.limits.dsr ?? null, b.limits.dsr == null ? '본인 소득을 넣어 주세요.' : `집이 1채 있으면 전세대출 이자도 DSR에 들어가요. 1년에 갚는 돈을 본인 소득의 ${Jn.RULES.oneHome.dsr * 100}%까지로 보면, 새 전세대출 이자로 ${fmtWon(Math.round(b.dsrRoom))}까지 낼 수 있어요.`) : ''}
+      </tbody></table></div>
+      ${sgi ? `<p class="muted pf-fine">이 대출은 집에 먼저 잡힌 빚과 전세대출을 더한 금액이 집 시세의 80%를 넘으면 받을 수 없거나 줄어요. 공시 금리가 연 ${G.rateRef.from}%부터(${fmtDate(G.rateRef.date)}, 신용 3등급 기준)라 이자가 여기 나온 것보다 클 수 있어요.</p>` : ''}
+      ${O.loan != null && O.loan !== b.loan ? `<p class="muted pf-fine">${O.id === 'sgi' ? '서울보증보험 보증 대출(KB국민은행 기준)' : '주택도시보증공사 전세안심보증'}로는 ${fmtWon(O.loan)}까지예요.${O.incomeMissing ? ' 본인 소득을 넣지 않아 소득 기준은 빠졌어요.' : ''}</p>` : ''}`;
+  }
+
+  // 가진 집 때문에 2027-01-01부터 전세대출이 막힌 경우
+  // 전세대출 없이 내려면 얼마가 필요한지
+  function cashOnly(s) {
+    const current = currentDeposit(s.profile), to = input.renew ? input.next : input.deposit;
+    if (!to || (input.renew && !current)) return '';
+    const need = input.renew ? Math.max(0, to - current) : to + Jn.brokerageFee(to).fee;
+    const have = input.renew ? s.profile.cash : s.funds;
+    if (!need) return '<p>보증금이 오르지 않아 더 낼 돈은 없어요.</p>';
+    return `<p>${input.renew ? '대출을 늘리지 않고 갱신하려면 오른 보증금' : '대출 없이 들어가려면 보증금과 중개 수수료로'} <b>${fmtWon(Math.ceil(need))}</b>이 필요해요.${have == null ? '' : have >= need ? ` 가진 돈 ${fmtWon(have)}으로 낼 수 있어요.` : ` 가진 돈은 ${fmtWon(have)}이라 <b class="up">${fmtWon(Math.ceil(need - have))}</b>이 모자라요.`}</p>`;
+  }
+  const blockedHtml = (s) => `<p class="pf-answer">지금은 전세대출을 새로 받거나 연장하기 어려워요.</p>
+      ${cashOnly(s)}
+      <p>2027년 1월 1일부터, 세를 준 수도권·규제지역 아파트 1채만 있고 그 집에 산 적이 없으면 전세대출이 원칙적으로 막혔어요. 아래에 해당하면 은행에 먼저 물어보세요.</p>
+      <ul class="pf-notes">${['세입자가 있는 집을 사서, 앞으로 들어가 살아야 하는 의무가 있을 때', '세입자의 계약을 이어받아 집을 샀을 때 (그 계약이 끝날 때까지 연장만)', '지금 집주인이 보증금을 돌려주지 못할 때 (연장만)', '이사 날짜를 맞추려고 6개월 안으로 짧게 연장할 때', '부모나 자녀에게 세를 주었을 때'].map((x) => `<li>${x}</li>`).join('')}</ul>
+      <p class="muted pf-fine">2026년 12월 31일까지 갱신 계약을 맺었다면 예전 기준을 적용한다고 알려져 있어요. <a href="${esc(Jn.RULES.sources['비거주 1주택자 제한(2026년 8월 대책)'])}" target="_blank" rel="noopener">정부 발표 보기</a></p>`;
+
+  // 집이 1채일 때 계산에 넣지 못해 직접 확인해야 하는 것
+  const homeNotes = (p) => (p.homes !== 1 ? [] : [
+    input.rented == null && '가진 집에 대한 질문에 답하지 않아, 전세대출이 막히지 않는 집으로 보고 계산했어요.',
+    '2020년 7월 10일 뒤에 투기과열지구의 3억 원 넘는 아파트를 샀다면 전세대출 보증을 받지 못할 수 있어요.',
+    '집이 1채 있으면 보증기관이 책임지는 비율이 2027년부터 80%에서 70%로 줄었어요. 은행이 여기 나온 금액보다 적게 빌려줄 수 있어요.',
+  ]);
+
+  // 지금 집을 갱신할 때: 오른 보증금을 내 돈과 추가 대출로 어떻게 낼지
+  const currentDeposit = (p) => input.current ?? (p.depositNet === true ? null : p.deposit); // 대출을 빼고 넣은 보증금은 지금 보증금이 아니다
+  function renewHtml(s0) {
+    const p = s0.profile, { s, balance } = Jn.renewal(s0);
+    const current = currentDeposit(p), deposit = input.next;
+    if (!current || !deposit) return '<p class="muted">지금 보증금과 갱신할 보증금을 넣으면, 오른 만큼 더 필요한 돈과 한 달 이자를 계산해요.</p>';
+    if (badRate) return BAD_RATE;
+    if (balance == null) return '<p class="sync-warn">지금 전세대출의 잔액이 비어 있어요. 위 ‘내 상황’에 잔액을 넣으면 계산해요.</p>';
+    const opts = { deposit, current, balance, rate: rate(), age: input.age };
+    const r = Jn.evaluate(s, opts), P = r.plan, B = Jn.RULES.bank;
+    const top = Jn.maxDeposit(s, opts);
+    const up5 = Math.floor(current * (1 + Jn.RULES.renew.maxUp) + 1e-6);
+    const month = fmtWon(Math.round(P.interest));
+    const now = Math.round((balance * rate()) / 1200);
+    const loanKpi = (v, hint) => kpi('한 달 이자', fmtMan(v), hint);
+    const notes = [
+      p.homes == null && '주택 수를 넣지 않아 집이 없다고 보고 계산했어요.',
+      '이사하지 않으니 지금 보증금은 가진 돈에 넣지 않고, 현금만 가진 돈으로 봤어요.',
+      !balance && '지금 전세대출이 없다고 보고 계산했어요. 있으면 위 ‘내 상황’의 지금 갚고 있는 대출에 넣어 주세요.',
+      deposit > up5 && `계약갱신요구권을 쓰면 보증금을 ${fmtWon(up5)}까지만 올릴 수 있어요. 지금 넣은 금액은 이보다 많아요.`,
+      p.homes == null || p.homes === 0 ? '버팀목 대출을 쓰고 있다면 추가로 빌리는 기준이 달라요. 대출받은 은행에 물어보세요.' : false,
+      ...homeNotes(p),
+      r.bank.debt.missing && P.raise > 0 && '금리·잔액이나 월 상환액이 비어 있는 대출은 소득 기준에서 빠졌어요.',
+    ].filter(Boolean);
+    const foot = `<ul class="pf-notes">${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>
+      <p class="muted pf-fine">지금 집을 갱신할 때의 참고값이에요. 지금 대출을 그대로 연장할 수 있는지와 바뀐 금리는 은행 심사로 정해져요. 한 달 이자는 지금 대출까지 위에 넣은 금리로 바뀐다고 보고 계산했어요. 집주인과 바로 갱신한다고 보고 중개 수수료를 뺐고, 보증료와 인지세도 넣지 않았어요.
+        규칙 기준일 ${fmtDate(Jn.RULES.asOf)} · ${sourcesHtml()}</p>`;
+    if (!P.raise) {
+      const back = current - deposit;
+      const over = balance > P.limit ? ` 다만 지금 대출이 새로 받을 때의 한도 ${fmtWon(P.limit)}보다 많아요. 그대로 연장되는지 은행에 먼저 확인해 주세요.` : '';
+      return `<p class="pf-answer">보증금이 ${back ? `<b>${fmtWon(back)}</b> 내려가서` : '그대로라'} 더 마련할 돈이 없어요.${balance ? ` 지금 대출 ${fmtWon(balance)}을 이어 쓰면 한 달 이자는 <b>${month}</b>이에요.` : ''}${over}</p>
+      <div class="kpis">${kpi('더 필요한 돈', '없음', back ? `${fmtEok(back)}을 돌려받아요` : '보증금 그대로')}${loanKpi(P.interest, `대출 ${balance ? fmtEok(balance) : '없음'} · 연 ${rate()}%`)}</div>${foot}`;
+    }
+    const left = P.left, sgi = r.bank.id === 'sgi';
+    const answer = left == null ? `오른 보증금 <b>${fmtWon(P.raise)}</b> 가운데 ${fmtWon(P.room)}까지 더 빌릴 수 있어서, 내 돈 <b>${fmtWon(P.own)}</b>이 있어야 해요. 위 ‘내 상황’에 현금을 넣으면 충분한지 알려 드려요.`
+      : left < 0 ? `오른 보증금 ${fmtWon(P.raise)}을 내려면 대출을 최대한(${fmtWon(P.room)}) 더 받아도 내 돈 <b>${fmtWon(P.own)}</b>이 있어야 해요. 현금은 ${fmtWon(s.funds)}이라 <b class="up">${fmtWon(-left)}</b>이 모자라요.`
+        : P.more ? `오른 보증금 ${fmtWon(P.raise)}은 현금 ${fmtWon(P.raise - P.more)}에 <b>${fmtWon(P.more)}</b>을 더 빌리면 낼 수 있어요. 한 달 이자는 모두 <b>${month}</b>이에요.`
+          : `오른 보증금 ${fmtWon(P.raise)}은 더 빌리지 않고 현금으로 낼 수 있어요.`;
+    const caveat = `${r.incomeMissing ? ' 다만 소득을 넣지 않아 실제로는 덜 빌릴 수 있어요.' : ''}${sgi ? ` ${deposit > B.maxDeposit ? `보증금이 ${fmtWon(B.maxDeposit)}을 넘어 ` : ''}서울보증보험 보증 대출(KB국민은행 기준)로 계산했어요.` : ''}${balance > P.limit ? ` 지금 대출이 새로 받을 때의 한도 ${fmtWon(P.limit)}보다 많아서 더 빌리기 어려워요.` : ''}`;
+    return `<p class="pf-answer">${answer}${caveat}</p>
+      <div class="kpis">
+        ${kpi('더 필요한 돈', fmtEok(P.raise), `보증금 ${Math.round((P.raise / current) * 1000) / 10}% 오름`)}
+        ${kpi('더 빌릴 수 있는 돈', P.room ? fmtEok(P.room) : '없음', balance ? `지금 대출 ${fmtWon(balance)}은 이어서 써요` : '지금 전세대출 없음')}
+        ${left != null && left < 0 ? kpi('모자란 돈', fmtEok(-left), `현금 ${fmtEok(s.funds)} 기준`, 'up') : kpi('실제로 더 빌릴 돈', P.more ? fmtEok(P.more) : '없음', left == null ? '한도까지 빌릴 때' : `현금 ${fmtEok(s.funds)}을 모두 쓸 때`)}
+        ${loanKpi(P.interest, `${balance ? `같은 금리로 지금 대출만은 ${fmtMan(now)} · ` : ''}연 ${rate()}%`)}
+      </div>
+      ${left < 0 && left != null ? waysHtml(s, opts, top) : ''}
+      ${limitsHtml(s, r)}${foot}`;
+  }
+
   function result() {
     const s = Pf.summary(getProfile());
     const p = s.profile;
-    if (p.homes > 0) return '<p class="muted">지금은 집이 없는 사람의 전세만 계산해요. 집이 있으면 전세대출이 막히거나 한도가 크게 줄어요. 위 ‘내 상황’에서 주택 수를 확인해 주세요.</p>';
+    const acc = Jn.access(p, input.rented);
+    if (acc === 'many') return '<p class="pf-answer">집이 2채 이상이면 주택도시보증공사와 서울보증보험의 보증이 필요한 전세대출을 받을 수 없어요.</p>' + `${cashOnly(s)}<p class="muted">주택 수를 잘못 넣었다면 위 ‘내 상황’에서 고쳐 주세요.</p>`;
+    if (acc === 'rented') return blockedHtml(s);
+    if (input.renew) return renewHtml(s);
     if (!input.deposit) return '<p class="muted">전세 보증금을 넣으면 계산해요. 단지 화면의 전세 시세에서 ‘전세로 계산’을 눌러 들어와도 돼요.</p>';
-    if (badRate) return '<p class="sync-warn">금리를 0부터 30 사이 숫자로 넣어 주세요. 소수점은 쉼표가 아니라 점으로 적어요(예: 3.5).</p>';
+    if (badRate) return BAD_RATE;
     const opts = { deposit: input.deposit, rate: rate(), age: input.age };
     const r = Jn.evaluate(s, opts);
-    const B = Jn.RULES.bank, G = Jn.RULES.sgi, b = r.bank, P = r.plan, sgi = b.id === 'sgi';
+    const B = Jn.RULES.bank, b = r.bank, P = r.plan, sgi = b.id === 'sgi';
     const D = fmtWon(r.deposit);
     const top = Jn.maxDeposit(s, opts);
     const caveat = `${r.incomeMissing ? ` 다만 ${sgi ? '본인 ' : ''}소득을 넣지 않아 실제로는 덜 빌릴 수 있어요.` : ''}${sgi ? ` ${r.deposit > B.maxDeposit ? `보증금이 ${fmtWon(B.maxDeposit)}을 넘어 주택도시보증공사 보증은 쓸 수 없어서, ` : '주택도시보증공사 보증보다 많이 빌릴 수 있는 '}서울보증보험 보증 대출(KB국민은행 기준)로 계산했어요.` : ''}`;
@@ -4762,23 +4870,13 @@ function jeonseCalc(Jn, Pf, getProfile) {
         ${left != null && left < 0 ? kpi('모자란 돈', fmtEok(-left), `가진 돈 ${fmtEok(r.funds)} 기준`, 'up') : kpi('실제로 빌릴 돈', P.loan ? fmtEok(P.loan) : '없음', left == null ? '한도까지 빌릴 때' : `가진 돈 ${fmtEok(r.funds)}을 모두 쓸 때`)}
         ${kpi('한 달 이자', fmtMan(P.interest), `${left != null && left >= 0 && P.loan && P.loan < P.limit ? `한도까지 빌리면 ${fmtMan(P.maxInterest)} · ` : ''}연 ${rate()}%`)}
       </div>`;
-    const lim = (k, label, v, how) => row(`${label}${b.binding === k ? ' <span class="tag high">대출을 정한 기준</span>' : ''}<div class="muted">${how}</div>`, v == null ? '–' : v === Infinity ? '제한 없음' : fmtEok(Math.floor(v)), b.binding === k ? 'bind' : '');
-    const S = B.special, O = r.other;
-    const who = sgi ? '' : b.who ? ` ${b.who} 우대를 적용했어요.` : ` 신혼부부(연소득 ${fmtWon(S.newlywed)} 이하)와 만 19~34세 청년가구(${fmtWon(S.youth)} 이하)는 90%예요.`;
-    const limits = `<h3 class="pf-sub">왜 ${fmtWon(P.limit)}까지만 빌릴 수 있나요?</h3>
-      <p class="muted pf-lead">${r.incomeMissing ? '소득 기준을 알 수 없어 아래 두 가지 중 더 작은 금액으로 봤어요.' : '아래 세 가지 중 가장 작은 금액까지 빌릴 수 있어요.'} ${sgi ? `서울보증보험 보증을 쓰는 KB국민은행 대출의 기준이고, 은행마다 다를 수 있어요.` : '주택도시보증공사 전세안심보증의 기준이에요.'}</p>
-      <div class="pf-tables"><table><thead><tr><th class="l">기준</th><th>빌릴 수 있는 금액</th></tr></thead><tbody>
-        ${lim('ratio', '보증금 기준', b.limits.ratio, `보증금의 ${b.ratio * 100}%까지예요.${who}`)}
-        ${lim('cap', '상품 최대 한도', b.limits.cap, sgi ? `최대 ${fmtWon(b.limits.cap)}까지예요. 신용점수에 따라 더 낮을 수 있어요.` : `수도권은 ${fmtWon(b.limits.cap)}까지예요.${b.who ? '' : ` 신혼부부·청년가구 우대는 ${fmtWon(S.cap)}이에요.`}`)}
-        ${lim('interest', '소득 기준', b.limits.interest, r.incomeMissing ? `${sgi ? '본인 ' : ''}소득을 넣어 주세요.` : `1년 이자를 ${sgi ? '신청하는 본인 소득' : '소득'}의 ${B.interestShare * 100}%까지로 봤어요. ${b.debt.year ? `지금 갚는 대출 이자 ${fmtWon(Math.round(b.debt.year))}을 빼면 ` : ''}새 전세대출 이자로 1년에 ${fmtWon(Math.round(b.room))}까지 낼 수 있어요.${sgi ? `${p.spouseIncome > 0 ? ' 배우자 소득은 더할 수 없어요.' : ''} 상품 안내에는 ‘소득대비 금융비용부담율 40% 이내’라고만 적혀 있어, 1년 이자로 어림한 금액이에요.` : ''}`)}
-      </tbody></table></div>
-      ${sgi ? `<p class="muted pf-fine">이 대출은 집에 먼저 잡힌 빚과 전세대출을 더한 금액이 집 시세의 80%를 넘으면 받을 수 없거나 줄어요. 공시 금리가 연 ${G.rateRef.from}%부터(${fmtDate(G.rateRef.date)}, 신용 3등급 기준)라 이자가 여기 나온 것보다 클 수 있어요.</p>` : ''}
-      ${O.loan != null && O.loan !== b.loan ? `<p class="muted pf-fine">${O.id === 'sgi' ? '서울보증보험 보증 대출(KB국민은행 기준)' : '주택도시보증공사 전세안심보증'}로는 ${fmtWon(O.loan)}까지예요.${O.incomeMissing ? ' 본인 소득을 넣지 않아 소득 기준은 빠졌어요.' : ''}</p>` : ''}`;
+    const limits = limitsHtml(s, r);
     const notes = [
       p.homes == null && '주택 수를 넣지 않아 집이 없다고 보고 계산했어요.',
       s.repay > 0 && `가진 돈은 돌려받을 보증금에서 지금 전세대출 ${fmtWon(s.repay)}을 갚고 남는 ${fmtWon(s.funds)}으로 봤어요.`,
       r.deposit > B.maxDeposit && `주택도시보증공사의 보증금 반환보증은 수도권 보증금 ${fmtWon(B.maxDeposit)}까지예요. 이보다 비싼 전세는 서울보증보험 같은 다른 반환보증에 들 수 있는지 계약 전에 확인해 주세요.`,
       (p.married || p.spouseIncome > 0) && p.loans.some((l) => l.kind !== 'jeonse') && (sgi || left < 0) && '대출이 누구 것인지 나누지 않아 모두 본인 대출로 보고 계산했어요. 배우자 대출이 들어 있으면 본인 한도는 더 클 수 있어요.',
+      ...homeNotes(p),
       b.debt.missing && '금리·잔액이나 월 상환액이 비어 있는 대출은 소득 기준에서 빠졌어요.',
     ].filter(Boolean);
     return `<p class="pf-answer">${answer}${caveat}</p>${kpis}
@@ -4788,12 +4886,19 @@ function jeonseCalc(Jn, Pf, getProfile) {
       ${fundsHtml(s)}
       ${notes.length ? `<ul class="pf-notes">${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
       <p class="muted pf-fine">새로 전세 계약을 할 때의 참고값이에요. 주택금융공사 보증은 계산 방법이 달라 한도가 다를 수 있고, 집주인의 빚이나 집값에 따라 보증이 거절될 수 있어요. 보증료·이사비·인지세, 지금 전세대출 말고 다른 대출의 상환은 넣지 않았고, 이자만 내다가 만기에 갚는 대출로 봤어요.
-        규칙 기준일 ${fmtDate(Jn.RULES.asOf)} · ${Object.entries(Jn.RULES.sources).map(([k, u]) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(k)}</a>`).join(' · ')}</p>`;
+        규칙 기준일 ${fmtDate(Jn.RULES.asOf)} · ${sourcesHtml()}</p>`;
   }
 
   function render() {
     const out = el?.querySelector('#jeonseOut');
     if (!out) return;
+    const p = getProfile();
+    const own = el.querySelector('#jOwned');
+    if ((p.homes === 1) !== !!own.childElementCount) own.innerHTML = p.homes === 1 ? ownedHtml() : '';
+    const cur = el.querySelector('[name="current"]');
+    if (cur) { cur.placeholder = (input.current == null && currentDeposit(p)) || '0'; el.querySelector('#jCurrentHint').textContent = currentHint(); }
+    const nextHint = el.querySelector('#jNextHint');
+    if (nextHint) nextHint.textContent = nextText();
     const html = result();
     if (html === drawn && out.childElementCount) return; // 같은 결과를 다시 그리면 그때 누른 링크·펼치기가 눌리지 않는다
     drawn = html;
@@ -4802,21 +4907,43 @@ function jeonseCalc(Jn, Pf, getProfile) {
     out.querySelectorAll('details[data-open]').forEach((d) => { d.open = open.includes(d.dataset.open); });
   }
   const hint = () => (input.deposit ? `${fmtEok(input.deposit)}${input.ref ? ` · 최근 전세 ${input.ref.n}건의 중간값, 마지막 ${fmtDate(input.ref.date)}` : ''}` : '');
+  const ownedHtml = () => `<div class="j-owned">${pfSelect('rented', '가진 집이 아래 세 가지에 모두 해당하나요?', input.rented == null ? '' : input.rented ? 'yes' : 'no', [['', '선택'], ['no', '아니요'], ['yes', '모두 해당해요']])}
+      <ul class="muted"><li>수도권이나 규제지역에 있는 아파트예요</li><li>지금 세를 주고 있어요</li><li>본인도 배우자도 산 적이 없어요</li></ul></div>`;
+  const currentHint = () => {
+    const p = getProfile(), v = currentDeposit(p);
+    return v ? `${fmtEok(v)}${input.current == null ? ' · 비우면 내 상황에 넣은 보증금을 써요' : ''}` : '';
+  };
+  const nextText = () => {
+    const c = currentDeposit(getProfile());
+    return [input.next && fmtEok(input.next), c && `계약갱신요구권을 쓰면 ${fmtWon(Math.floor(c * (1 + Jn.RULES.renew.maxUp) + 1e-6))}까지`].filter(Boolean).join(' · ');
+  };
+  const money = (name, label, v, id, text) => `<label class="pf-field"><span>${label}</span><span class="pf-input"><input type="text" inputmode="numeric" name="${name}" value="${v ?? ''}" placeholder="0" autocomplete="off"><em>만원</em></span><small class="muted" id="${id}">${text}</small></label>`;
   const rateHint = () => (rateRef ? `비우면 ${rateRef[1]}% (한국은행 ${fmtYm(rateRef[0])} 평균)` : '비우면 4%');
 
   function mount(target) {
     el = target;
     drawn = '';
     badRate = false;
-    el.innerHTML = `<h2>2. 이 전세, 들어갈 수 있을까?</h2>
-      <p class="muted pf-lead">보증금만 넣으면 전세대출을 얼마나 받을 수 있고, 내 돈과 한 달 이자가 얼마나 드는지 계산해요. 서울·경기 기준이에요.</p>
+    const R = input.renew;
+    el.innerHTML = `<h2>2. ${R ? '보증금이 오르면 얼마가 더 필요할까?' : '이 전세, 들어갈 수 있을까?'}</h2>
+      <p class="muted pf-lead">${R ? '지금 집을 갱신할 때 오른 보증금 가운데 얼마를 더 빌릴 수 있고, 한 달 이자가 얼마나 되는지 계산해요.' : '보증금만 넣으면 전세대출을 얼마나 받을 수 있고, 내 돈과 한 달 이자가 얼마나 드는지 계산해요.'} 서울·경기 기준이에요.</p>
+      <div class="seg j-kind" id="jKind" role="group" aria-label="어떤 계약인가요">${[['', '새로 계약'], ['1', '지금 집 갱신']].map(([v, l]) => `<button type="button" data-v="${v}" class="${!!v === R ? 'on' : ''}" aria-pressed="${!!v === R}">${l}</button>`).join('')}</div>
       <div class="pf-grid">
-        <label class="pf-field"><span>전세 보증금</span><span class="pf-input"><input type="text" inputmode="numeric" name="deposit" value="${input.deposit ?? ''}" placeholder="0" autocomplete="off"><em>만원</em></span><small class="muted" id="jDepositHint">${hint()}</small></label>
+        ${R ? money('current', '지금 보증금', input.current, 'jCurrentHint', '') + money('next', '갱신할 보증금', input.next, 'jNextHint', '') : money('deposit', '전세 보증금', input.deposit, 'jDepositHint', hint())}
         <label class="pf-field"><span>은행 전세대출 금리</span><span class="pf-input"><input type="text" inputmode="decimal" name="rate" value="${input.rate ?? ''}" placeholder="${rateRef?.[1] ?? 4}" autocomplete="off"><em>%</em></span><small class="muted" id="jRateHint">${rateHint()}</small></label>
-        ${pfSelect('size', '전용면적', input.size, [['s', '60㎡ 이하'], ['m', '60㎡ 초과 85㎡ 이하'], ['l', '85㎡ 초과']])}
+        ${R ? '' : pfSelect('size', '전용면적', input.size, [['s', '60㎡ 이하'], ['m', '60㎡ 초과 85㎡ 이하'], ['l', '85㎡ 초과']])}
         ${pfSelect('age', '나이', input.age ?? '', [['', '선택'], ...Object.entries(Jn.AGES)])}
       </div>
+      <div id="jOwned"></div>
       <div id="jeonseOut"></div>`;
+    el.querySelector('#jKind').onclick = (e) => {
+      const b = e.target.closest('button');
+      if (!b || !!b.dataset.v === input.renew) return;
+      input.renew = !!b.dataset.v;
+      jeonseStore.set(input);
+      mount(el);
+      el.querySelector('#jKind .on').focus();
+    };
     render();
     getMacro().then((m) => {
       const last = (id) => m?.series?.find((x) => x.id === id)?.points?.at(-1) || null;
@@ -4837,6 +4964,11 @@ function jeonseCalc(Jn, Pf, getProfile) {
       if (v !== input.deposit) input.ref = null; // 직접 고친 값은 실거래 중간값이 아니다
       input.deposit = v;
       el.querySelector('#jDepositHint').textContent = hint();
+    } else if (t.name === 'current' || t.name === 'next') {
+      const n = Number(t.value.replace(/[,\s]/g, ''));
+      input[t.name] = Number.isFinite(n) && n >= 1 ? Math.min(Math.round(n), 1e7) : null;
+    } else if (t.name === 'rented') {
+      input.rented = t.value ? t.value === 'yes' : null;
     } else if (t.name === 'rate') {
       const v = t.value.trim(), n = Number(v);
       badRate = v !== '' && !(n >= 0 && n <= 30);
@@ -4920,10 +5052,11 @@ function jeonseBudget(macro) {
   const rate = saved.rate ?? ref?.[1] ?? 4;
   const rateFrom = saved.rate != null ? '내 조건에 넣은 값' : ref ? `한국은행 ${fmtYm(ref[0])} 평균` : '기본값';
   const s = window.Profile.summary(profileStore.get());
-  const canCalc = s.funds != null && !(s.profile.homes > 0);
+  const access = Jn.access(s.profile, saved.rented);
+  const canCalc = s.funds != null && access === 'ok';
   const at = (deposit) => Jn.evaluate(s, { deposit, rate, age: saved.age });
   const top = canCalc ? Jn.maxDeposit(s, { rate, age: saved.age }) : null;
-  return { s, rate, rateFrom, canCalc, at, top };
+  return { s, rate, rateFrom, canCalc, at, top, access, rented: saved.rented };
 }
 
 // 매매와 전세가 같은 화면을 쓴다. J(전세 보기)면 신규 전세의 보증금을 내가 들어갈 수 있는 보증금과 견준다 (로드맵 30번)
@@ -4971,7 +5104,8 @@ async function viewFind(id) {
     }).join('');
   }
   function jeonseBudgetHtml() {
-    const why = s.profile.homes > 0 ? '전세대출은 집이 없는 사람만 계산해요. 내 조건의 주택 수를 확인해 주세요.'
+    const why = ctx.access === 'many' ? '집이 2채 이상이면 보증이 필요한 전세대출을 받을 수 없어요. 내 조건의 주택 수를 확인해 주세요.'
+      : ctx.access === 'rented' ? '세를 주고 산 적이 없는 수도권·규제지역 아파트가 있으면 전세대출이 원칙적으로 막혀요. 내 조건의 전세 계산에서 예외를 볼 수 있어요.'
       : s.funds == null ? '내 조건에 가진 돈과 소득을 넣으면 들어갈 수 있는 가장 비싼 전세를 계산해요.' : '';
     const kpi = (label, value, hint) => `<div class="kpi"><div class="label">${label}</div><div class="value num">${value}</div><div class="hint">${hint}</div></div>`;
     const top = ctx.top?.deposit, r = top ? ctx.at(top) : null;
@@ -4981,6 +5115,7 @@ async function viewFind(id) {
       r.incomeMissing && `${r.bank.id === 'sgi' ? '본인 ' : ''}소득이 없어 소득 기준을 빼고 계산했어요. 실제로는 덜 빌릴 수 있어요.`,
       r.bank.debt.missing && '금리·잔액이나 월 상환액이 비어 있는 대출은 소득 기준에서 빠졌어요. 실제로는 덜 빌릴 수 있어요.',
       s.profile.homes == null && '주택 수를 넣지 않아 집이 없다고 보고 계산했어요.',
+      s.profile.homes === 1 && `집이 1채 있어 전세대출을 최대 ${fmtEok(Jn.RULES.oneHome.cap)}으로 봤어요.${ctx.rented == null ? ' 가진 집에 세를 주고 있다면 전세대출이 막힐 수 있어요. 내 조건의 전세 계산에서 확인해 주세요.' : ''}`,
       ]),
     ].filter(Boolean);
     return `${canCalc || typed() ? `<div class="kpis find-kpis">
