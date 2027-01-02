@@ -5024,7 +5024,7 @@ async function viewFind(id) {
     const left = canCalc && !J ? Ln.evaluate(s, { ...optsFor(code, Fd.isOver85(x.band)), price: x.midUnder }).left : null;
     const on = watch.has(code, x.key);
     return `<tr>
-      <td class="l"><a href="#/a/${code}/${encodeURIComponent(x.key)}" data-open="${esc(x.key)}" data-area="${x.area}">${esc(x.apt)}</a><div class="muted find-sub">${esc(x.dong)}${x.built ? ` · ${x.built}년` : ''} · ${fmtArea(x.area, true)}</div>${J && x.pub ? `<span class="tag">공공임대로 보임${x.pub < x.under ? ` ${x.pub}건` : ''}</span>` : ''}</td>
+      <td class="l"><a href="#/a/${code}/${encodeURIComponent(x.key)}" data-open="${esc(x.key)}" data-area="${x.area}">${esc(x.apt)}</a><div class="muted find-sub">${esc(x.dong)}${x.built ? ` · ${x.built}년` : ''} · ${fmtArea(x.area, true)}</div>${J && x.pub ? `<span class="tag">공공임대로 보이는 계약 ${x.pub}건</span>` : ''}</td>
       <td data-label="${word()} 이하 / 전체"><b>${x.under}</b> / ${x.total}건</td>
       <td data-label="${range1}">${range(x.min, x.max)}</td>
       <td data-label="마지막 계약">${fmtDate(x.last)}${isPart(x.last) ? '<span class="muted">*</span>' : ''}</td>
@@ -5072,6 +5072,7 @@ async function viewFind(id) {
     const bandText = input.band === 'all' ? '모든 면적' : `전용 ${bandName(input.band)}`;
     out.innerHTML = `<p class="lead" role="status">${fmtDate(data.from)}부터 ${bandText}에서 ${J && !typed() ? `가능 보증금(${fmtEok(ctx.top.deposit)})` : word()} 이하로 ${J ? '새로 계약한 전세가' : '체결된 거래가'} 있었던 곳은 <b>${results.length}개 지역, ${sum('aptsUnder').toLocaleString()}개 단지</b>예요. <span class="muted">(전체 ${sum('total').toLocaleString()}건 중 ${sum('under').toLocaleString()}건)</span></p>
       <p class="find-past"><b>지난 ${J ? '계약이며, 지금 나온 전세' : '거래이며, 지금 살 수 있는'} 매물이 아니에요.</b> 현재 매물과 호가는 단지 화면의 링크에서 확인하세요.</p>
+      ${J && !data.pubMarked ? '<p class="muted">받아 둔 자료가 예전 것이라 공공임대로 보이는 계약이 섞여 있어요. 잠시 뒤에 새로고침해 주세요.</p>' : ''}
       ${J && sum('hidden') ? `<p class="muted">입주 자격을 따지는 공공임대로 보이는 계약 ${sum('hidden').toLocaleString()}건은 뺐어요. 위에서 켜면 함께 볼 수 있어요.</p>` : ''}
       ${lost.length ? `<p class="find-past">거래 자료를 다 받지 못한 지역이 있어 실제보다 적게 나올 수 있어요: ${lost.length > 8 ? `${lost.slice(0, 8).join(', ')} 외 ${lost.length - 8}곳` : lost.join(', ')}</p>` : ''}
       ${results.map(regionHtml).join('') || `<p class="card muted">이 조건으로는 ${word()} 이하로 ${J ? '새로 계약한 전세가' : '체결된 거래가'} 없어요. 면적대나 지역을 넓혀 보세요.</p>`}
@@ -5079,8 +5080,8 @@ async function viewFind(id) {
       ${J ? `<details class="find-notes muted"><summary>어떤 계약을 보여 주나요?</summary><ul class="pf-notes">
         <li>최근 ${data.months}개월과 이번 달에 새로 맺은 전세예요. 갱신 계약은 살던 사람의 보증금이라 뺐고, 신규인지 적혀 있지 않은 계약도 뺐어요.</li>
         <li>이번 달과 지난달 계약은 신고가 끝나지 않아 더 늘 수 있어요. *는 이번 달 계약이에요.</li>
-        <li>같은 날 한 단지에서 10건 이상 맺은 계약은 뺐어요. 한 단지의 같은 면적대에 새 계약이 5건 이상이면, 보증금이 ㎡당 중간값의 절반보다 낮은 계약도 뺐어요.</li>
-        <li>실거래 자료에는 공공임대 표시가 없어 보증금으로 짐작해요. 같은 단지·면적에서 4억 5,006만원처럼 딱 떨어지지 않는 금액이 두 번 이상 똑같이 나오면 장기전세 같은 공공임대로 봐요. 그래서 공공임대가 일부 남아 있거나 일반 전세가 빠질 수 있어요.</li>
+        <li>같은 날 한 단지에서 10건 이상 맺은 계약은 뺐어요. 한 단지의 같은 면적대에 공공임대로 보이는 계약을 빼고도 새 계약이 5건 이상이면, 보증금이 ㎡당 중간값의 절반보다 낮은 계약도 뺐어요.</li>
+        <li>실거래 자료에는 공공임대 표시가 없어 보증금으로 짐작해요. 같은 단지·면적에서 4억 5,006만원처럼 딱 떨어지지 않는 금액이 두 번 이상 똑같이 나오면 장기전세 같은 공공임대로 봐요. 이런 계약이 대부분이고 매매가 거의 없는 단지는 모든 계약을 공공임대로 봐요. 그래서 공공임대가 일부 남아 있거나 일반 전세가 빠질 수 있어요.</li>
         <li>빌릴 돈은 줄에 적힌 면적의 ${word()} 이하 계약 중간값에서 가진 돈을 모두 쓰고 모자란 금액이에요.</li>
         ${state.supply ? `<li>입주 예정은 지역 전체의 분양·임대를 더한 추정치예요 (${fmtDate(state.supply.asOf)} 기준).</li>` : ''}
       </ul></details>

@@ -174,9 +174,13 @@ test('newJeonse: 공공임대로 보이는 계약은 낮은 보증금 기준에 
 
 test('newJeonse: 매매가 거의 없고 대부분 되풀이된 단지는 통째로 공공임대로 본다', () => {
   const rows = [...many(8, { deposit: 45006 }), rent({ deposit: 47100 }), rent({ deposit: 46000 })];
-  assert.equal(pubs(F.newJeonse(rows, FROM)).length, 10);
+  assert.equal(pubs(F.newJeonse(rows, FROM, [])).length, 10);
+  assert.equal(pubs(F.newJeonse(rows, FROM)).length, 8); // 매매를 다 받지 못했으면 판정하지 않는다
+  assert.equal(pubs(F.newJeonse(rows, FROM, [trade({ apt: '나아파트', date: '2026-01-05' })])).length, 10); // 받은 전세보다 앞선 매매는 세지 않는다
+  const bulk = [...Array(10)].map(() => rent({ deposit: 45006 }));
+  assert.deepEqual(F.newJeonse([...bulk, rent({ area: 59.9, date: '2026-09-01', deposit: 70000 })], FROM, []).map((r) => !!r.pub), [false]); // 일괄 계약만으로 다른 면적까지 가리지 않는다
   assert.equal(pubs(F.newJeonse(rows, FROM, [trade({ apt: '나아파트' })])).length, 8); // 매매가 전세의 1%를 넘으면 되풀이된 계약만
-  assert.equal(pubs(F.newJeonse([...rows, ...many(5, { deposit: 70000 })], FROM)).length, 8); // 일반 계약이 많으면 되풀이된 계약만
+  assert.equal(pubs(F.newJeonse([...rows, ...many(5, { deposit: 70000 })], FROM, [])).length, 8); // 일반 계약이 많으면 되풀이된 계약만
 });
 
 test('search: pub이 false면 공공임대로 보이는 계약을 빼고 세고, 뺀 건수를 알려 준다', () => {
