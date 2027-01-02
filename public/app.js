@@ -1938,15 +1938,16 @@ function destroyIndexChart() {
   state.idx.chart = null;
 }
 function indexCard(group, regions, id) {
-  const L = dealName(), box = document.getElementById('idxCard');
+  const L = dealName(), J = isJ(), box = document.getElementById('idxCard');
   state.idx.drawn = null;
   state.idx.chart = null;
   idxCodes(regions).forEach((c) => { if (state.overview[c]?.error) delete state.overview[c]; }); // 지난번에 실패한 다른 탭 지역도 다시 받는다
-  box.innerHTML = `<div class="row"><h2 style="margin:0">지역 비교 — 어디가 더 빨리 변했나 ${tip(`평당 ${L}가(3개월 이동평균, 단지 구성 보정)를 시작 달 = 100으로 맞췄어요. 110이면 시작 달보다 10% 오른 거예요. 가격 수준이 아니라 변한 정도를 견주는 차트라, 어느 지역이 더 비싼지는 아래 표에서 보세요. 신고 진행 중인 달은 빼요.`)}</h2><span class="spacer"></span>
+  box.innerHTML = `<div class="row"><h2 style="margin:0">지역별 ${J ? '전세가' : '가격'} 흐름 비교 ${tip(`평당 ${L}가(3개월 이동평균, 단지 구성 보정)로 그려요. 가격 수준이 아니라 변한 정도를 견주는 차트라, 어느 지역이 더 비싼지는 아래 표에서 보세요. 신고 진행 중인 달은 빼요.`)}</h2><span class="spacer"></span>
       <div class="seg" id="idxMonths" role="group" aria-label="비교 기간">${IDX_MONTHS.map(([m, l]) => `<button type="button" data-m="${m}">${l}</button>`).join('')}</div></div>
+    <div id="idxBody"></div>
     <div class="row idx-pick"><div class="chips" id="idxChips"></div>
       <select id="idxAdd" aria-label="비교할 지역 더하기"></select></div>
-    <div id="idxBody"></div>`;
+    <span class="sr-only" id="idxStatus" role="status"></span>`;
   const change = (codes) => { state.idx.codes = codes; drawIndex(group, regions, id); };
   box.addEventListener('click', (e) => {
     const m = e.target.closest('#idxMonths button'), del = e.target.closest('[data-idx-del]');
@@ -1988,16 +1989,19 @@ function drawIndex(group, regions, id) {
 
   destroyIndexChart();
   const failed = codes.filter((c) => state.overview[c]?.error), waiting = codes.some((c) => !state.overview[c]) || (!codes.length && !state.idx.codes && !all);
+  const say = (t) => { const el = document.getElementById('idxStatus'); if (el.textContent !== t) el.textContent = t; }; // 화면을 읽어 주는 기기에 바뀐 상태를 알린다
   if (res.yms.length < 2) {
-    body.innerHTML = `<p class="muted${waiting ? ' idx-wait' : ''}">${waiting ? '불러오는 중…' : !codes.length ? '비교할 지역을 더해 주세요.' : failed.length === codes.length ? '지역 자료를 불러오지 못했어요. 잠시 뒤 새로고침해 주세요.' : '고른 지역에 함께 견줄 수 있는 달이 없어요. 기간을 늘리거나 다른 지역을 골라 주세요.'}</p>`;
+    body.innerHTML = `<p class="muted">${waiting ? '불러오는 중…' : !codes.length ? '비교할 지역을 더해 주세요.' : failed.length === codes.length ? '지역 자료를 불러오지 못했어요. 잠시 뒤 새로고침해 주세요.' : '고른 지역에 함께 견줄 수 있는 달이 없어요. 기간을 늘리거나 다른 지역을 골라 주세요.'}</p>`;
+    say(body.textContent);
     return;
   }
+  say('지역 비교 차트를 그렸어요.');
   const mid = all ? A.rebaseMedian(regions.filter((r) => state.overview[r.code].series).map((r) => idxPoints(r.code)), res.yms) : null;
   const midName = `${group} 중간값`;
   const out = [...failed, ...res.skipped];
   const picked = state.idx.codes || regionLikes.list().length || mineList().length; // 직접 골랐거나 내 지역에서 온 것
   body.innerHTML = `<div class="chart-box"><canvas id="idxChart" role="img" aria-label="${esc(`${fmtYm(res.yms[0])}을 100으로 본 ${res.lines.map((l) => `${regionShort(l.code)} ${l.values.at(-1)}`).join(', ')}`)}"></canvas></div>
-    <p class="muted tv-note">${fmtYm(res.yms[0])} = 100 · ${fmtYm(res.yms.at(-1))}까지${mid ? ` · 회색 점선은 ${group} ${mid.n}개 지역의 가운데 값 (${delta(mid.values.at(-1) / 100 - 1)})` : ''}${out.length ? ` · ${out.map((c) => esc(regionShort(c))).join('·')}: 자료가 없거나 모자라 뺐어요` : ''}${picked ? '' : ` · 좋아요한 지역이나 내 후보가 없어, 3개월 변화율이 높은 ${codes.length}곳을 골랐어요`}</p>`;
+    <p class="muted tv-note">${fmtYm(res.yms[0])} 가격을 100으로 맞췄어요. 110이면 10% 오른 거예요.${mid ? ` 점선은 ${group} ${mid.n}개 지역의 중간값(${delta(mid.values.at(-1) / 100 - 1)})이에요.` : ''}${picked ? '' : ` 최근 3개월 동안 가장 많이 오른 ${codes.length}곳을 먼저 보여 줘요.`}${out.length ? ` ${out.map((c) => esc(regionShort(c))).join('·')}: 자료가 모자라 뺐어요.` : ''}</p>`;
   const muted = css('--muted');
   const name = (c) => regionShort(c);
   const lines = res.lines.map((l) => ({ label: name(l.code), data: l.values, borderColor: color(l.code), backgroundColor: color(l.code), borderWidth: 2, pointRadius: 0, tension: 0.25, spanGaps: true }));

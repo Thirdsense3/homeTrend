@@ -640,7 +640,16 @@ ul.changes a { color: var(--series-1); text-decoration: none; }
 
 /* 지역 비교·단지 차트 예산선 (로드맵 18번) */
 .idx-pick { margin: 10px 0; }
-.idx-wait { min-height: 350px; margin: 0; } /* 차트가 그려질 때 아래 내용이 밀리지 않게 */
+#ovLead { min-height: 48px; }
+#rebLead { min-height: 20px; }
+#idxBody { min-height: 352px; margin-top: 10px; } /* 차트와 설명 자리. 그려질 때 아래 내용이 밀리지 않게 */
+@media (max-width: 720px) {
+  #ovLead { min-height: 96px; }
+  #rebLead { min-height: 40px; }
+  #idxBody { min-height: 390px; }
+  #idxCard .idx-pick { margin-bottom: 0; }
+  #idxCard .seg button, #idxCard .chips button, #idxCard select { min-height: 44px; }
+}
 #idxAdd { font: inherit; font-size: 13px; color: var(--ink); background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; max-width: 160px; }
 #idxMonths button, #ovView button { white-space: nowrap; }
 .chips i.band { height: 10px; opacity: 0.35; }
@@ -724,3 +733,5 @@ ul.changes.deals li.muted { display: block; }
   #aptTable td[data-k="dong"], #aptTable td[data-k="built"] { display: none; }
 }
 @media (max-width: 345px) { .tabs a { padding: 6px 2px; font-size: 12px; } }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
