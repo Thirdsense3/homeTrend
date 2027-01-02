@@ -24,6 +24,8 @@ test('취득세: 6억 이하 1%, 6~9억 산식, 9억 초과 3%, 85㎡ 초과 농
   assert.equal(f.relief, 200); assert.equal(f.total, 350);
   assert.equal(L.acquisitionTax(130000, { firstTime: true }).relief, 0); // 12억 초과
   assert.equal(L.acquisitionTax(1000, { firstTime: true }).relief, 10); // 세금보다 많이 깎지 않는다
+  assert.equal(L.acquisitionTax(50000, { firstTime: true, under40: true }).relief, 300); // 40세 미만 (2027년부터)
+  assert.equal(L.acquisitionTax(50000, { under40: true }).relief, 0); // 생애최초가 아니면 나이와 관계없다
 });
 
 test('중개보수 상한 요율과 한도액', () => {
