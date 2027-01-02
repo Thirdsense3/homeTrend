@@ -259,6 +259,10 @@ function delta(x, d = 1) {
   if (Math.abs(x) * 100 < 0.5 * 10 ** -d) return `<span class="muted">${(0).toFixed(d)}%</span>`;
   return x > 0 ? `<span class="up">▲\u00a0${(x * 100).toFixed(d)}%</span>` : `<span class="down">▼\u00a0${(-x * 100).toFixed(d)}%</span>`;
 }
+// 옅은 바탕색 (style.css .tone-*, .heat). 방향은 늘 ▲▼나 글자가 함께 전한다. 0에 가까우면 칠하지 않는다
+const tone = (x) => (x == null || Math.abs(x) < 0.003 ? '' : x > 0 ? ' tone-up' : ' tone-down');
+const HEAT = { chg3m: [0.003, 0.015, 0.04], chg12m: [0.01, 0.06, 0.15] }; // 이 크기부터 1·2·3단계
+const heat = (x, k) => { const n = x == null ? 0 : HEAT[k].filter((v) => Math.abs(x) >= v).length; return n ? `<span class="heat ${x > 0 ? 'u' : 'd'}${n}">${delta(x)}</span>` : delta(x); };
 const fmtYm = (ym) => (ym ? `${ym.slice(2, 4)}.${ym.slice(4)}` : '–');
 const fmtDate = (d) => (d ? `${d.slice(2, 4)}.${d.slice(5, 7)}.${d.slice(8, 10)}` : '–'); // 2026-10-05 → 26.10.05
 const tsLabel = (v) => { const d = new Date(v); return `${String(d.getUTCFullYear()).slice(2)}.${String(d.getUTCMonth() + 1).padStart(2, '0')}`; };
@@ -276,7 +280,7 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('.tip.open, .tip:hover').forEach((x) => { x.classList.remove('open'); x.classList.add('hush'); x.addEventListener('pointerleave', () => x.classList.remove('hush'), { once: true }); }); });
 // 화면을 열지 못했을 때: 무엇이 안 됐는지와 다음에 할 수 있는 일을 함께 보인다
-const failCard = (msg, title = '화면을 열지 못했어요') => `<h1>${esc(title)}</h1><div class="card" role="alert"><p class="err" style="margin:0 0 12px">${esc(msg)}</p><div class="row"><button type="button" class="btn" data-reload>다시 불러오기</button><a href="#/">시세 화면으로 가기</a></div></div>`;
+const failCard = (msg, title = '화면을 열지 못했어요') => `<h1>${esc(title)}</h1><div class="card" role="alert"><p class="err" style="margin:0 0 12px">${esc(msg)}</p><div class="row"><button type="button" class="btn primary" data-reload>다시 불러오기</button><a href="#/">시세 화면으로 가기</a></div></div>`;
 document.addEventListener('click', (e) => { if (e.target.closest('[data-reload]')) location.reload(); });
 // 주제 조사: 마지막 한글 글자에 받침이 있으면 '은', 없으면 '는' (양평군은 / 강남구는)
 function topic(word) {
@@ -292,7 +296,8 @@ const skeleton = (note = '') => `<div class="sk sk-title"></div><div class="sk s
 const volBase = (ind) => `${ind?.volLongN ?? 36}개월 중위`;
 const PHASE_RULE = '가격은 3개월 변화 ±1.5%, 거래량은 최근 3개월 월평균 ÷ 과거 최대 36개월(조회 기간이 짧으면 그만큼)의 월 거래량 중위값 ±15%를 넘을 때 방향이 있다고 봐요.';
 const phaseTitle = (p) => `${A.isCycle(p.id) ? `${p.id}국면 ` : ''}${p.name}`;
-const phaseChip = (p) => (p ? `<span class="phase" title="${esc(`${p.note}. ${PHASE_RULE}`)}"><b>${esc(phaseTitle(p))}</b><span class="muted">${esc(p.desc)}</span></span>` : '<span class="muted">–</span>');
+const phaseTone = (p) => (/가격↑/.test(p.desc) ? 'tone-up' : /가격↓/.test(p.desc) ? 'tone-down' : 'tone-flat');
+const phaseChip = (p) => (p ? `<span class="phase ${phaseTone(p)}" title="${esc(`${p.note}. ${PHASE_RULE}`)}"><b>${esc(phaseTitle(p))}</b><span class="muted">${esc(p.desc)}</span></span>` : '<span class="muted">–</span>');
 
 // 관심단지 (브라우저 저장). checked: 마지막으로 확인한 데이터 빌드 번호(meta.buildNo)
 // → 그 뒤 빌드에서 처음 확인된 거래를 '새로 확인된 거래'로 표시한다 (계약일이 지난 거래가 늦게 신고돼도 잡힌다)
@@ -700,7 +705,7 @@ function tvChart(el) {
     layout: {
       background: { type: 'solid', color: 'transparent' }, textColor: css('--muted'), fontSize: 12,
       fontFamily: getComputedStyle(document.body).fontFamily, attributionLogo: false, // 출처는 바닥글에 표기
-      panes: { separatorColor: css('--grid'), separatorHoverColor: css('--accent-wash') },
+      panes: { separatorColor: css('--grid'), separatorHoverColor: css('--brand-wash') },
     },
     grid: { vertLines: { visible: false }, horzLines: { color: css('--grid') } },
     rightPriceScale: { borderVisible: false },
@@ -1482,8 +1487,8 @@ const OV_COLS = [
   ['name', '지역', (r) => r.name, (r) => `<button class="star ${r.liked ? 'on' : ''}" data-like-region="${r.code}" aria-label="${esc(r.name)} 좋아요" aria-pressed="${!!r.liked}">${icon('heart')}</button> <a href="#/r/${r.code}">${esc(r.name)}</a>`],
   ['current', '평당가 (3개월 평균)', (r) => r.ind?.current, (r) => fmtMan(r.ind?.current)],
   ['eq84', '84㎡(34평형) 환산', (r) => r.ind?.current, (r) => (r.ind?.current ? fmtEok(Math.round(r.ind.current * 84 / PYEONG / 100) * 100) : '–')],
-  ['chg3m', '3개월', (r) => r.ind?.chg3m, (r) => delta(r.ind?.chg3m)],
-  ['chg12m', '12개월', (r) => r.ind?.chg12m, (r) => delta(r.ind?.chg12m)],
+  ['chg3m', '3개월', (r) => r.ind?.chg3m, (r) => heat(r.ind?.chg3m, 'chg3m')],
+  ['chg12m', '12개월', (r) => r.ind?.chg12m, (r) => heat(r.ind?.chg12m, 'chg12m')],
   ['fromPeak', '5년 고점 대비', (r) => r.ind?.fromPeak, (r) => (r.ind ? `${delta(r.ind.fromPeak)} <span class="muted">${fmtYm(r.ind.peakYm)}</span>` : '–')],
   ['volVsAvg', '거래량 (36개월 중위 대비)', (r) => r.ind?.volVsAvg, (r) => (r.ind ? `${r.ind.volRecent}건/월 ${delta(r.ind.volVsAvg, 0)}` : '–')],
   ['newHighShare', '신고가 비율', (r) => r.ind?.newHighShare, (r) => fmtPct(r.ind?.newHighShare, 0)],
@@ -1503,8 +1508,8 @@ const OV_J_COLS = [
   OV_COLS[0],
   ['current', '평당 전세가 (3개월 평균)', (r) => jInd(r)?.current, (r) => (r.error ? `<span class="err" title="${esc(r.error)}">오류</span>` : r.ind ? fmtMan(jInd(r)?.current) : '<span class="muted">불러오는 중…</span>')],
   ['eq84', '84㎡(34평형) 환산', (r) => jInd(r)?.current, (r) => (jInd(r)?.current ? fmtEok(Math.round(jInd(r).current * 84 / PYEONG / 100) * 100) : '–')],
-  ['chg3m', '3개월', (r) => jInd(r)?.chg3m, (r) => delta(jInd(r)?.chg3m)],
-  ['chg12m', '12개월', (r) => jInd(r)?.chg12m, (r) => delta(jInd(r)?.chg12m)],
+  ['chg3m', '3개월', (r) => jInd(r)?.chg3m, (r) => heat(jInd(r)?.chg3m, 'chg3m')],
+  ['chg12m', '12개월', (r) => jInd(r)?.chg12m, (r) => heat(jInd(r)?.chg12m, 'chg12m')],
   ['fromPeak', '5년 고점 대비', (r) => jInd(r)?.fromPeak, (r) => (jInd(r) ? `${delta(jInd(r).fromPeak)} <span class="muted">${fmtYm(jInd(r).peakYm)}</span>` : '–')],
   ['volVsAvg', '전세 거래량 (36개월 중위 대비)', (r) => jInd(r)?.volVsAvg, (r) => (jInd(r) ? `${jInd(r).volRecent}건/월 ${delta(jInd(r).volVsAvg, 0)}` : '–')],
   OV_COLS.find(([k]) => k === 'jeonseRatio'),
@@ -1667,7 +1672,7 @@ const guide = {
 };
 function guideSteps() {
   return `<ol class="steps">
-    <li><b>단지 검색</b><span>아파트 이름이나 동네 이름으로 찾아요. <button type="button" class="btn" data-guide-search>검색하기</button></span></li>
+    <li><b>단지 검색</b><span>아파트 이름이나 동네 이름으로 찾아요. <button type="button" class="btn primary" data-guide-search>검색하기</button></span></li>
     <li><b>평형 고르고 별표로 저장</b><span>단지 화면에서 전용면적을 고르고 별표를 눌러요. 고를 수 있는 면적은 실제 거래가 있었던 면적이에요.</span></li>
     <li><b>관심단지에서 확인</b><span>저장한 평형의 시세와 새로 확인된 거래·신고가를 한 화면에서 봐요. 데이터는 매일 갱신돼요.</span></li>
   </ol>
@@ -1686,7 +1691,7 @@ function renderGuide() {
   if (!el || watch.list().length || guide.off()) return;
   el.innerHTML = `<section class="card guide guide-line">
     <p><b>처음이라면</b> 볼 단지를 별표로 저장해 보세요. 관심단지에서 시세와 새 거래를 모아 봐요.</p>
-    <button type="button" class="btn" data-guide-search>단지 검색</button><button type="button" class="pop-x" data-guide-close aria-label="안내 닫기">${icon('x')}</button>
+    <button type="button" class="btn primary" data-guide-search>단지 검색</button><button type="button" class="pop-x" data-guide-close aria-label="안내 닫기">${icon('x')}</button>
   </section>`;
   bindGuideSearch(el);
   el.querySelector('[data-guide-close]').addEventListener('click', () => {
@@ -1902,9 +1907,9 @@ async function viewOverview(group, id, home) {
     const week = ok.map((r) => rebInd(r.code)?.weekly?.date).filter(Boolean).sort().pop();
     const basis = document.getElementById('ovBasis');
     if (basis) basis.textContent = `${fmtYm(ym)}까지 (신고가 끝난 달)${week ? ` · 주간지수 ${fmtDate(week)}` : ''}`;
-    const cell = (label, value, hint) => `<div><dt>${label}</dt><dd><b class="num">${value}</b><small>${hint}</small></dd></div>`;
+    const cell = (label, value, hint, cls = '') => `<div${cls ? ` class="${cls}"` : ''}><dt>${label}</dt><dd><b class="num">${value}</b><small>${hint}</small></dd></div>`;
     lead.innerHTML = `<p class="sum-basis muted">${esc(group)} ${ok.length}개 지역의 ${J ? '전세가' : '평당가'} 변화예요. ${fmtYm(ym)}까지 3개월 기준이에요.${note}</p>
-      <dl class="sum">${cell('오른 지역', `<span class="${up ? 'up' : ''}">${up}곳</span>`, `${ok.length}곳 중`)}${cell('내린 지역', `<span class="${down ? 'down' : ''}">${down}곳</span>`, `${ok.length}곳 중`)}${cell(I(best).chg3m > 0 ? '가장 많이 오른 곳' : '가장 덜 내린 곳', `<a href="#/r/${best.code}">${esc(regionShort(best.code))}</a>`, delta(I(best).chg3m))}${cell(J ? '전세 거래가 많아진 곳' : '거래가 많아진 곳', `${hot}곳`, '36개월 중위보다 20% 넘게')}</dl>`;
+      <dl class="sum">${cell('오른 지역', `<span class="${up ? 'up' : ''}">${up}곳</span>`, `${ok.length}곳 중`, up ? 'tone-up' : '')}${cell('내린 지역', `<span class="${down ? 'down' : ''}">${down}곳</span>`, `${ok.length}곳 중`, down ? 'tone-down' : '')}${cell(I(best).chg3m > 0 ? '가장 많이 오른 곳' : '가장 덜 내린 곳', `<a href="#/r/${best.code}">${esc(regionShort(best.code))}</a>`, delta(I(best).chg3m))}${cell(J ? '전세 거래가 많아진 곳' : '거래가 많아진 곳', `${hot}곳`, '36개월 중위보다 20% 넘게')}</dl>`;
   };
   tbody.addEventListener('click', (e) => { const like = e.target.closest('[data-like-region]'); if (like) { regionLikes.toggle(like.dataset.likeRegion); render(); refreshMap(); return; } if (e.target.closest('details.cand')) return; const tr = e.target.closest('tr[data-href]'); if (tr) location.hash = tr.dataset.href; });
 
@@ -2427,8 +2432,8 @@ function regionJeonseTop(ind) {
   return `<p class="muted">${SALE_ONLY_NOTE}</p>
     <div class="kpis">
       <div class="kpi"><div class="label">평당 전세가 ${tip('평당 전세가 = 전용면적 기준 전세 보증금 ÷ 평 (중위값). 이동평균은 거래된 단지 구성이 달라 생기는 착시를 보정한 값이고, 최근 지표는 신고가 끝난 달까지로 계산해요. 월세·반전세와 같은 날 한 단지에 몰린 일괄 계약은 빼요.')}</div><div class="value num">${fmtMan(j.current)}</div><div class="hint">${fmtYm(j.currentYm)} 기준 · ${isPy() ? '34평형(84㎡)' : '84㎡'} 환산 ${j.current ? fmtEok(Math.round(j.current * 84 / PYEONG / 100) * 100) : '–'}</div></div>
-      <div class="kpi"><div class="label">3개월 변화</div><div class="value num">${delta(j.chg3m)}</div><div class="hint">12개월 ${delta(j.chg12m)}</div></div>
-      <div class="kpi"><div class="label">기간 내 고점 대비</div><div class="value num">${delta(j.fromPeak)}</div><div class="hint">고점 ${fmtYm(j.peakYm)} · ${fmtMan(j.peak)}${j.lowYm ? `<br>이후 저점 ${fmtYm(j.lowYm)} · ${fmtMan(j.low)} 대비 ${delta(j.fromLow)}` : ''}</div></div>
+      <div class="kpi${tone(j.chg3m)}"><div class="label">3개월 변화</div><div class="value num">${delta(j.chg3m)}</div><div class="hint">12개월 ${delta(j.chg12m)}</div></div>
+      <div class="kpi${tone(j.fromPeak)}"><div class="label">기간 내 고점 대비</div><div class="value num">${delta(j.fromPeak)}</div><div class="hint">고점 ${fmtYm(j.peakYm)} · ${fmtMan(j.peak)}${j.lowYm ? `<br>이후 저점 ${fmtYm(j.lowYm)} · ${fmtMan(j.low)} 대비 ${delta(j.fromLow)}` : ''}</div></div>
       <div class="kpi"><div class="label">월 전세 거래 (최근 3개월)</div><div class="value num">${j.volRecent ?? '–'}건</div><div class="hint">${volBase(j)} 대비 ${delta(j.volVsAvg, 0)} · 직전 3개월 ${delta(j.volChg, 0)}</div></div>
       <div class="kpi"><div class="label">전세가율 (최근 6개월)</div><div class="value num">${fmtPct(ind.jeonseRatio, 0)}</div><div class="hint">평당 전세가 ÷ 평당 매매가 · 매매 ${fmtMan(ind.current)}</div></div>
       ${ind.lease?.ratio != null ? `<div class="kpi"><div class="label">신규 계약만 본 전세가율 ${tip(`${LEASE_HELP} 신규 계약만의 평당 전세가를 같은 기간 평당 매매가로 나눴어요.`)}</div><div class="value num">${fmtPct(ind.lease.ratio, 0)}</div><div class="hint">최근 6개월 신규 ${ind.lease.fresh.toLocaleString()} · 갱신 ${ind.lease.renew.toLocaleString()} · 구분 없음 ${ind.lease.unknown.toLocaleString()}건</div></div>` : ''}
@@ -2490,11 +2495,11 @@ async function viewRegion(code, id) {
   app.innerHTML = `
     <div class="crumb"><a href="#/g/${esc(region.group)}">${esc(region.group)}</a> ›</div>
     <div class="row"><h1>${esc(region.name)}</h1><span class="spacer"></span>${J ? '' : kindSeg(brokerOnly)}${monthsSeg(months, opts)}</div>
-    ${J ? regionJeonseTop(ind) + '<div id="supplyCard"></div><div id="devCard"></div>' : `${ind.phase ? `<p class="phase-note"><b>${esc(phaseTitle(ind.phase))}</b> <span class="muted">${esc(ind.phase.desc)}</span> ${tip(PHASE_RULE)}<br>${esc(ind.phase.note)} (${fmtYm(ind.currentYm)}까지 3개월 기준)</p>` : ''}
+    ${J ? regionJeonseTop(ind) + '<div id="supplyCard"></div><div id="devCard"></div>' : `${ind.phase ? `<p class="phase-note ${phaseTone(ind.phase)}"><b>${esc(phaseTitle(ind.phase))}</b> <span class="muted">${esc(ind.phase.desc)}</span> ${tip(PHASE_RULE)}<br>${esc(ind.phase.note)} (${fmtYm(ind.currentYm)}까지 3개월 기준)</p>` : ''}
     <div class="kpis">
       <div class="kpi"><div class="label">평당 매매가 ${tip('평당가 = 전용면적 기준 거래가 ÷ 평 (중위값). 이동평균은 거래된 단지 구성이 달라 생기는 착시를 보정한 값이고, 최근 지표는 신고가 끝난 달까지로 계산해요. 통매각 같은 일괄 거래는 빼고 계산해요.')}</div><div class="value num">${fmtMan(ind.current)}</div><div class="hint">${fmtYm(ind.currentYm)} 기준 · ${isPy() ? '34평형(84㎡)' : '84㎡'} 환산 ${ind.current ? fmtEok(Math.round(ind.current * 84 / PYEONG / 100) * 100) : '–'}</div></div>
-      <div class="kpi"><div class="label">3개월 변화</div><div class="value num">${delta(ind.chg3m)}</div><div class="hint">12개월 ${delta(ind.chg12m)}</div></div>
-      <div class="kpi"><div class="label">기간 내 고점 대비</div><div class="value num">${delta(ind.fromPeak)}</div><div class="hint">고점 ${fmtYm(ind.peakYm)} · ${fmtMan(ind.peak)}${ind.lowYm ? `<br>이후 저점 ${fmtYm(ind.lowYm)} · ${fmtMan(ind.low)} 대비 ${delta(ind.fromLow)}` : ''}</div></div>
+      <div class="kpi${tone(ind.chg3m)}"><div class="label">3개월 변화</div><div class="value num">${delta(ind.chg3m)}</div><div class="hint">12개월 ${delta(ind.chg12m)}</div></div>
+      <div class="kpi${tone(ind.fromPeak)}"><div class="label">기간 내 고점 대비</div><div class="value num">${delta(ind.fromPeak)}</div><div class="hint">고점 ${fmtYm(ind.peakYm)} · ${fmtMan(ind.peak)}${ind.lowYm ? `<br>이후 저점 ${fmtYm(ind.lowYm)} · ${fmtMan(ind.low)} 대비 ${delta(ind.fromLow)}` : ''}</div></div>
       <div class="kpi"><div class="label">월 거래량 (최근 3개월)</div><div class="value num">${ind.volRecent ?? '–'}건</div><div class="hint">${volBase(ind)} 대비 ${delta(ind.volVsAvg, 0)} · 직전 3개월 ${delta(ind.volChg, 0)}${brokerOnly ? '' : ` · 직거래 ${fmtPct(ind.directShare, 0)}`}</div></div>
       <div class="kpi"><div class="label">전세가율 (최근 6개월)</div><div class="value num">${fmtPct(ind.jeonseRatio, 0)}</div><div class="hint">평당 전세가 ÷ 평당 매매가</div></div>
       <div class="kpi"><div class="label">신고가 비율 (최근 3개월)</div><div class="value num">${fmtPct(ind.newHighShare, 0)}</div><div class="hint">직전 거래보다 ${ind.upShare != null ? `오름 ${fmtPct(ind.upShare, 0)} · 내림 ${fmtPct(ind.downShare, 0)}` : '–'}</div></div>
@@ -2902,7 +2907,7 @@ async function askingCard(code, key, area, id) {
     // 막대: 어림 범위와 매물 가격이 모두 들어오게 양쪽에 여유를 둔다
     const lo = Math.min(e.lo, x.price || e.lo), hi = Math.max(e.hi, x.price || e.hi), pad = (hi - lo) * 0.12 || 1;
     const at = (v) => `${(((v - lo + pad) / (hi - lo + pad * 2)) * 100).toFixed(2)}%`;
-    box.querySelector('.ask-out').innerHTML = `<p class="ask-head">${head}</p><p class="ask-body">${body}</p>${e.age >= 120 ? `<p class="ask-body">마지막 거래가 ${Math.floor(e.age / 30)}개월 전이라 더 빗나갈 수 있어요.</p>` : ''}
+    box.querySelector('.ask-out').innerHTML = `<div class="ask-result ${j ? { high: 'tone-up', low: 'tone-down', mid: 'tone-flat' }[j.id] : ''}"><p class="ask-head">${head}</p><p class="ask-body">${body}</p>${e.age >= 120 ? `<p class="ask-body">마지막 거래가 ${Math.floor(e.age / 30)}개월 전이라 더 빗나갈 수 있어요.</p>` : ''}</div>
       <div class="ask-bar" aria-hidden="true"><span class="ask-range" style="left:${at(e.lo)};right:calc(100% - ${at(e.hi)})"></span><span class="ask-mid" style="left:${at(e.mid)}"></span>${j ? `<span class="ask-mark" style="left:${at(x.price)}"></span>` : ''}</div>
       <dl class="ask-key"><div><dt><i class="ask-range"></i>어림 범위</dt><dd class="num">${fmtEok(e.lo)} ~ ${fmtEok(e.hi)}</dd></div><div><dt><i class="ask-mid"></i>어림값</dt><dd class="num">${fmtEok(e.mid)}</dd></div>${j ? `<div><dt><i class="ask-mark"></i>매물</dt><dd class="num">${fmtEok(x.price)}</dd></div>` : ''}</dl>`;
     box.querySelector('.ask-why').innerHTML = `<div class="table-wrap"><table><thead><tr><th class="l">계약일</th><th>층</th><th>거래가</th><th>오늘${x.floor ? ` ${x.floor}층` : ''} 값으로</th></tr></thead><tbody>${e.used.map((r) => `<tr><td class="l">${r.date.slice(2).replace(/-/g, '.')}</td><td>${r.floor}</td><td>${fmtEok(r.price)}</td><td>${fmtEok(r.now)}</td></tr>`).join('')}</tbody></table></div>
@@ -3138,7 +3143,7 @@ async function viewApt(code, key, id) {
       <div class="kpis">
         <div class="kpi"><div class="label">최근 시세 (최근 3건 중위)</div><div class="value num">${fmtEok(recent)}</div><div class="hint">마지막 ${last ? `${last.date.slice(2).replace(/-/g, '.')} · ${last.floor}층 ${fmtEok(last.price)}` : '해당 기간 매매 거래 없음'}${recent ? ` · <a href="#/me/${code}/${Math.round(recent)}/${areaSel}${jCalc}">내 조건으로 계산</a>` : ''}</div></div>
         <div class="kpi"><div class="label">기간 내 최고가</div><div class="value num">${fmtEok(max?.price)}</div><div class="hint">${max ? `${max.date.slice(2).replace(/-/g, '.')} · ${max.floor}층` : '해당 기간 매매 거래 없음'}</div></div>
-        <div class="kpi"><div class="label">최고가 대비</div><div class="value num">${delta(recent && max ? recent / max.price - 1 : null)}</div><div class="hint">6개월 이동평균 3개월 변화 ${delta(ind.chg3m)}</div></div>
+        <div class="kpi${tone(recent && max ? recent / max.price - 1 : null)}"><div class="label">최고가 대비</div><div class="value num">${delta(recent && max ? recent / max.price - 1 : null)}</div><div class="hint">6개월 이동평균 3개월 변화 ${delta(ind.chg3m)}</div></div>
         <div class="kpi"><div class="label">전세 시세</div><div class="value num">${fmtEok(jRecent)}</div><div class="hint">전세가율 ${fmtPct(ind.jeonseRatio, 0)} · 갭 ${jRecent && recent ? fmtEok(recent - jRecent) : '–'}${jeonse.length ? `<br>최근 ${Math.min(5, jeonse.length)}건: ${leaseMix(jeonse.slice(-5))}` : ''}${jCalc ? `<br><a href="#/me/jeonse/${Math.round(jRecent)}/${areaSel}/${Math.min(5, jeonse.length)}/${jeonse[jeonse.length - 1].date}">전세로 계산</a>` : ''}</div></div>
         ${ind.phase ? `<div class="kpi"><div class="label">단지 국면</div><div class="value" style="font-size:var(--fs-body);margin-top:6px">${phaseChip(ind.phase)}</div><div class="hint">거래가 적은 단지는 지역 국면도 함께 보세요</div></div>` : ''}
       </div>
@@ -3213,7 +3218,7 @@ async function viewApt(code, key, id) {
       <div class="kpis">
         <div class="kpi"><div class="label">최근 전세 (최근 3건 중위)</div><div class="value num">${fmtEok(recent)}</div><div class="hint">마지막 ${dd(last.date)} · ${last.floor}층 ${fmtEok(last.deposit)}<br>${leaseMix(jeonse.slice(-3))} · <a href="#/me/jeonse/${Math.round(recent)}/${areaSel}/${Math.min(3, jeonse.length)}/${last.date}">전세로 계산</a></div></div>
         <div class="kpi"><div class="label">기간 내 최고 보증금</div><div class="value num">${fmtEok(max.deposit)}</div><div class="hint">${dd(max.date)} · ${max.floor}층</div></div>
-        <div class="kpi"><div class="label">최고 보증금 대비</div><div class="value num">${delta(recent / max.deposit - 1)}</div><div class="hint">6개월 이동평균 3개월 변화 ${delta(jind.chg3m)}</div></div>
+        <div class="kpi${tone(recent / max.deposit - 1)}"><div class="label">최고 보증금 대비</div><div class="value num">${delta(recent / max.deposit - 1)}</div><div class="hint">6개월 이동평균 3개월 변화 ${delta(jind.chg3m)}</div></div>
         <div class="kpi"><div class="label">전세가율</div><div class="value num">${fmtPct(ind.jeonseRatio, 0)}</div><div class="hint">매매 최근 3건 중위 ${fmtEok(sRecent)} · 갭 ${recent && sRecent ? fmtEok(sRecent - recent) : '–'}</div></div>
       </div>
       ${leaseCard(lease, areaSel)}
@@ -5983,7 +5988,7 @@ async function viewCompare(parts, id) {
   app.innerHTML = `<h1>후보 비교</h1>
     <p class="pf-private">계산과 메모는 <b>이 기기의 브라우저에서만</b> 다루고, 주소에는 단지와 면적만 들어가요. <a href="#/me">내 조건</a>에서 다른 기기와 맞추기를 켜면 메모를 암호화해서 맞춰요.${isJ() ? ' 이 화면은 전세 보기에서도 매매 기준이에요.' : ''}</p>
     <div id="syncHeld"></div>
-    ${own ? '' : `<div class="card row"><span>주소에 담긴 후보를 보고 있어요. 담아 둔 후보 ${mineNow.items.length}곳은 그대로예요.</span><span class="spacer"></span><button type="button" class="btn" id="cmpTake">이 후보로 바꾸기</button><a href="#/compare" class="btn">담아 둔 후보 보기</a></div>`}
+    ${own ? '' : `<div class="card row"><span>주소에 담긴 후보를 보고 있어요. 담아 둔 후보 ${mineNow.items.length}곳은 그대로예요.</span><span class="spacer"></span><button type="button" class="btn primary" id="cmpTake">이 후보로 바꾸기</button><a href="#/compare" class="btn">담아 둔 후보 보기</a></div>`}
     <section class="card"><div class="pf-grid">
       <label class="pf-field"><span>비교할 면적대 (전용)</span><select id="cmpBand">${Fd.BANDS.map((b) => `<option value="${b.id}" ${b.id === cur.band ? 'selected' : ''}>${bandName(b.id)}</option>`).join('')}</select></label>
       <label class="pf-field"><span>후보 더하기 (${cur.items.length} / ${Cp.MAX})</span><select id="cmpPick" ${full || !picks.length ? 'disabled' : ''}><option value="">${full ? `${Cp.MAX}곳을 모두 골랐어요` : picks.length ? '관심단지·메모한 단지에서 고르기' : '고를 관심단지가 없어요'}</option>${group('관심단지')}${group('메모를 쓴 단지')}</select></label>

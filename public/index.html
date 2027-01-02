@@ -15,13 +15,14 @@
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="theme-color" content="#fcfcfb">
+  <meta name="theme-color" content="#ffffff">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <script>
     // 첫 화면부터 테마를 맞춰 깜빡임을 막는다 (자세한 처리는 app.js)
     try {
       var t = localStorage.getItem('homeTrend.theme');
       document.documentElement.dataset.theme = t === 'light' || t === 'dark' ? t : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      if (document.documentElement.dataset.theme === 'dark') document.querySelector('meta[name="theme-color"]').content = '#181c22';
     } catch (e) {}
   </script>
   <link rel="preconnect" href="https://unpkg.com">
