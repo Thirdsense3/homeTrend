@@ -1,6 +1,6 @@
 :root {
   color-scheme: light;
-  --page: #f6f8fa;
+  --page: #f3f6fb;
   --surface: #ffffff;
   --ink: #10151d;
   --ink-2: #474e5a;
@@ -9,12 +9,12 @@
   --axis: #bfc6d0;
   --border: rgba(16, 24, 40, 0.12);
   --line: #848d9c;  /* 입력칸 테두리. 카드 위에서 3:1 이상 */
-  /* 대표 색은 가라앉은 파랑. 내림을 뜻하는 선명한 파랑(--down)과 겹치지 않게 채도를 낮췄다. 화면을 꾸미는 색은 이것만 쓴다. 차트 선(--series-*)과 오름·내림 색은 따로 둔다 */
-  --brand: #426a94;        /* 채움 */
+  /* 대표 색은 로고와 같은 계열의 파랑. 화면을 꾸미는 색은 이것만 쓴다. 차트 선(--series-*)과 오름·내림 색은 따로 둔다 */
+  --brand: #2268c0;        /* 채움 */
   --on-brand: #ffffff;
-  --brand-ink: #375d86;    /* 글자·링크·아이콘 */
-  --brand-wash: #f0f4f8;   /* 연한 바탕 */
-  --brand-wash-2: #e0e9f2; /* 고른 것 */
+  --brand-ink: #1b5cab;    /* 글자·링크·아이콘 */
+  --brand-wash: #eaf2fc;   /* 연한 바탕 */
+  --brand-wash-2: #d8e7fa; /* 고른 것 */
   --series-1: #2a78d6;
   --series-1-soft: #9ec5f4;
   --series-2: #eb6834;
@@ -27,8 +27,8 @@
   --down: #256abf; /* 하락 파랑 */
   --volume: #c9c8bf;
   /* 오름·내림 바탕 세 단계와 그 위에 쓰는 글자색, 방향 없음 */
-  --up-ink: #a82828; --up-wash: #fdf6f5; --up-wash-2: #fbecea; --up-wash-3: #f7dfdc;
-  --down-ink: #184f95; --down-wash: #f3f7fc; --down-wash-2: #e7eff9; --down-wash-3: #d9e6f6;
+  --up-ink: #a82828; --up-wash: #fdf1f0; --up-wash-2: #fbe2e0; --up-wash-3: #f7cfcc;
+  --down-ink: #184f95; --down-wash: #eef4fd; --down-wash-2: #dbe8fb; --down-wash-3: #c5dbf8;
   --flat-wash: #f0f2f4;
   --star: #a86a00; /* 저장한 별·하트 */
   /* 글자 크기는 아래 단계만, 굵기는 400·600·700만 쓴다 (docs/roadmap.md 34번) */
@@ -51,7 +51,7 @@
 /* 다크: html[data-theme]는 index.html에서 시스템 설정 또는 사용자가 고른 값으로 정한다 */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --page: #0f1216;
+  --page: #0e1116;
   --surface: #181c22;
   --ink: #ffffff;
   --ink-2: #c2c8d1;
@@ -60,11 +60,11 @@
   --axis: #3b424d;
   --border: rgba(255, 255, 255, 0.12);
   --line: #6f7885;
-  --brand: #47719d;
+  --brand: #2f6cc0;
   --on-brand: #ffffff;
-  --brand-ink: #9fbfdf;
-  --brand-wash: #1f262e;
-  --brand-wash-2: #2a3744;
+  --brand-ink: #7db1f5;
+  --brand-wash: #1b2839;
+  --brand-wash-2: #21395a;
   --series-1: #3987e5;
   --series-1-soft: #184f95;
   --series-2: #d95926;
@@ -75,8 +75,8 @@
   --up: #e66767;
   --down: #6da7ec;
   --volume: #4f4e4a;
-  --up-ink: #f3a0a0; --up-wash: #261d1f; --up-wash-2: #322325; --up-wash-3: #402a2c;
-  --down-ink: #9cc5f8; --down-wash: #1a222c; --down-wash-2: #1f2c3b; --down-wash-3: #26384d;
+  --up-ink: #f3a0a0; --up-wash: #2b1d20; --up-wash-2: #3c2226; --up-wash-3: #50282c;
+  --down-ink: #9cc5f8; --down-wash: #19263a; --down-wash-2: #1e314d; --down-wash-3: #243f65;
   --flat-wash: #262b33;
   --star: #eda100;
 }
