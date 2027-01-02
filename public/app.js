@@ -37,6 +37,8 @@ const getStations = () => optional('stations', STATIC ? 'data/stations.json' : '
 const getCoords = (code) => optional(`coords/${code}`, STATIC ? `data/coords/${code}.json` : `/api/coords/${code}`);
 // 단지·면적별 공시가격 (로드맵 32번, lib/holding.js). 단지 화면과 후보 비교를 열 때 그 지역 것만 받는다
 const getOfficial = (code) => optional(`official/${code}`, STATIC ? `data/official/${code}.json` : `/api/official/${code}`);
+// 서울 단지별 관리비(일부 항목)와 주차 (로드맵 36번, lib/fees.js). 단지 화면과 후보 비교를 열 때 그 지역 것만 받는다
+const getFees = (code) => optional(`fees/${code}`, STATIC ? `data/fees/${code}.json` : `/api/fees/${code}`);
 const getForecasts = () => (state.forecastPromise ||= api(STATIC ? 'data/forecasts.json' : '/api/forecasts').then((d) => (state.forecasts = d)).catch(() => (state.forecasts = { status: 'unavailable', regions: {}, validation: {} })));
 
 // ---------- 방문 측정 (개인정보처리방침 #/privacy, 규칙은 infra/functions/metrics/metrics.mjs) ----------
@@ -2858,6 +2860,40 @@ function holdingCard(of, apt, area, price) {
   </div>`;
 }
 
+// ---------- 단지 상세: 관리비(일부 항목)와 주차 (로드맵 36번, 자료는 lib/fees.js) ----------
+const KAPT_SITE = 'https://www.k-apt.go.kr/';
+const FEE_LACK = '청소비, 경비비, 승강기·수선 비용, 장기수선충당금';
+const ymDot = (s) => s.replace('-', '.');
+const feeMan = (won, area) => manOr(window.Fees.month(won, area));
+// 사는 사람이 내는 돈이라 매매·전세 보기에 모두 둔다. data가 null이면 받지 못한 것, data.apts가 null이면 자료가 없는 지역
+function feeCard(data, apt, names, area) {
+  const box = document.getElementById('feeCard');
+  if (!box) return;
+  const F = window.Fees, x = data && F.find(data.apts, apt.dong, names), kapt = outLink(KAPT_SITE, 'K-apt에서 찾아보기');
+  const title = (t) => `<h2>${t}</h2>`, line = (html) => `<p class="muted" style="margin:0">${html}</p>`;
+  if (!data) { box.innerHTML = `<div class="card">${title('관리비와 주차')}${line('관리비와 주차 자료를 불러오지 못했어요. 새로고침하면 다시 받아요.')}</div>`; return; }
+  if (!data.apts) { box.innerHTML = `<div class="card">${title('관리비와 주차')}${line(`경기도 단지는 아직 자료가 없어요. ${kapt}`)}</div>`; return; }
+  if (!x) { box.innerHTML = `<div class="card">${title('관리비와 주차')}${line(`서울시 자료에서 이 단지를 확실하게 찾지 못했어요. 작은 단지는 관리비를 공개하지 않는 곳이 많아요. ${kapt}`)}</div>`; return; }
+  const f = x.fee, mid = F.typical(data, x), use = f && f.items.join('·');
+  const season = f && Math.abs(F.month(f.winter - f.summer, area)) >= 1;
+  box.innerHTML = `<div class="card">${title(f ? '관리비 일부와 주차' : '주차')}
+    <div class="kpis hold-kpis">
+      ${f ? `<div class="kpi"><div class="label">관리비 일부 (한 달, ${fmtArea(area)})</div><div class="value num">약 ${feeMan(f.total, area)} 원</div><div class="hint">전용 1㎡에 ${f.total.toLocaleString()}원${mid ? `<br>서울 ${x.heat} 단지 중간은 약 ${feeMan(mid, area)} 원` : ''}</div></div>
+      <div class="kpi"><div class="label">그중 ${use} 요금</div><div class="value num">약 ${feeMan(f.use, area)} 원</div><div class="hint">${season ? `여름 약 ${feeMan(f.summer, area)} 원<br>겨울 약 ${feeMan(f.winter, area)} 원` : '여름과 겨울이 비슷해요'}</div></div>` : ''}
+      <div class="kpi"><div class="label">세대당 주차</div><div class="value num">${x.cars ? `${x.perHome.toFixed(2)}대` : '자료 없음'}</div><div class="hint">${x.cars ? `${x.homes.toLocaleString()}세대에 ${x.cars.toLocaleString()}대` : '적힌 주차 대수가 없거나 믿기 어려워요'}</div></div>
+    </div>
+    ${f ? `<p class="tv-note" style="margin:0"><b>실제 고지서는 이보다 더 나와요.</b> ${FEE_LACK} 등은 서울시 파일에 없어서 빠졌어요.${x.heatId === 1 && !f.items.includes('가스') ? ' 개별난방이라 가스비도 따로 내요.' : ''}${F.noHeat(x) ? ` ${x.heat}인데 난방비도 자료에 없어요.` : ''}</p>
+    <details class="hold-more"><summary>어떻게 계산했나요?</summary>
+      <ul class="pf-notes muted">
+        <li>${ymDot(data.from)}~${ymDot(data.to)} 열두 달 평균이에요. 여름은 6~8월, 겨울은 12~2월이에요. 금액이 평소와 크게 다른 달은 잘못 적힌 것으로 보고 뺐어요.</li>
+        <li>단지 전체가 낸 돈을 전용면적으로 나눠 이 면적만큼 곱했어요. 우리 집이 쓴 만큼 나오는 요금은 집마다 달라요.</li>
+        <li>${use} 요금을 뺀 약 ${feeMan(f.run, area)} 원은 관리사무소 급여와 보험료, 통신비 같은 운영비예요.</li>
+        <li>빠진 항목이 많아 한 달 부담에는 더하지 않았어요. 전체 관리비는 ${outLink(KAPT_SITE, 'K-apt')}에서 볼 수 있어요.</li>
+      </ul></details>` : `<p class="muted tv-note" style="margin:0">관리비는 열두 달 가운데 공개한 달이 적거나 금액이 믿기 어려워 보여 주지 않아요. ${kapt}</p>`}
+    <p class="muted tv-note">자료 ${f ? `${outLink(data.source.fees, '서울시 공동주택 관리비')} · ` : ''}${outLink(data.source.apts, '서울시 공동주택 아파트 정보')} (${fmtDate(data.updated)})</p>
+  </div>`;
+}
+
 // ---------- 단지 상세: 부르는 값이 비싼지 보기 (로드맵 33번, 계산은 lib/asking.js) ----------
 // 넣은 가격과 층은 이번 방문 동안 메모리에만 둔다(주소·저장소·측정에 넣지 않는다)
 const askInput = new Map();
@@ -3075,7 +3111,7 @@ async function viewApt(code, key, id) {
     <div class="row" style="margin-bottom:16px"><span class="muted">전용면적 ${tip(areaHelp)}</span><div class="seg" id="areas">${areas.map((a, i) => `<button data-a="${a.area}" class="${a.area === areaSel ? 'on' : ''}${areas.length > AREA_ROWS + 1 && i >= AREA_ROWS ? ' extra' : ''}">${fmtArea(a.area, true)} <span class="muted">(${J ? `${!jCount.get(a.area) && jOff.get(a.area) ? `시세에서 뺀 전세 ${jOff.get(a.area)}건` : `전세 ${jCount.get(a.area) || 0}건`}${jCur.get(a.area) ? ` · 이번 달 ${jCur.get(a.area)}건` : ''}` : a.partialOnly ? `이번 달 ${a.partialCount}건 · 신고 진행 중` : `매매 ${a.count}건${a.partialCount ? ` · 이번 달 ${a.partialCount}건` : ''}`})</span></button>`).join('')}${areas.length > AREA_ROWS + 1 ? `<button type="button" id="areaMore"></button>` : ''}</div>${isPy() ? ` ${tip(AREA_NOTE)}` : ''}</div>
     <p class="watch-note" id="watchNote"></p>
     ${A.apartmentNames(code, apt.dong, apt.name, apt.jibun).length > 1 ? `<p class="muted">원본 명칭: ${esc(A.apartmentNames(code, apt.dong, apt.name, apt.jibun).filter((n) => n !== apt.name).join(', '))}</p>` : ''}
-    <div id="areaView"></div><div id="holdingCard"></div><div id="nearbyCard"></div><div id="syncHeld"></div>${memoCard(code, key, '임장 메모', true)}`;
+    <div id="areaView"></div><div id="holdingCard"></div><div id="feeCard"></div><div id="nearbyCard"></div><div id="syncHeld"></div>${memoCard(code, key, '임장 메모', true)}`;
   renderHeld();
   Promise.all([getDevelopments(), getStations(), getCoords(code), getRenewal()]).then(([dev, st, co, rn]) => { if (!isStale(id)) nearbyCard(code, key, apt, dev, st, co, rn); });
   bindMonths(monthView, (m) => watch.setMonths(code, key, m));
@@ -3126,9 +3162,12 @@ async function viewApt(code, key, id) {
       holdingCard(of, apt, areaSel, ts.length ? median(ts.slice(-3).map((t) => t.price)) : null);
     });
   }
+  const feeNames = [...new Set([apt.name, ...A.apartmentNames(code, apt.dong, apt.name, apt.jibun)])];
+  const renderFees = () => getFees(code).then((x) => { if (!isStale(id)) feeCard(x, apt, feeNames, areaSel); });
   function renderArea() {
     destroyCharts();
     const sel = d.areas.find((a) => a.area === areaSel);
+    renderFees();
     if (J) { renderJeonseArea(sel); return; }
     renderHolding();
     // 이번 달에만 거래가 있는 평형: 시세·차트 없이 신고 진행 중인 거래와 전세만 보여 준다
@@ -5967,8 +6006,8 @@ async function viewCompare(parts, id) {
   showLoading(`<h1>후보 비교</h1>${skeleton()}`);
 
   const codes = [...new Set(cur.items.map((x) => x.code))].filter(regionOf);
-  const [finder, data, macro, supply, dev, stations, coordList, officials, details] = await Promise.all([
-    getFinder(), getScore(), getMacro(), getSupply(), getDevelopments(), getStations(), Promise.all(codes.map(getCoords)), Promise.all(codes.map(getOfficial)),
+  const [finder, data, macro, supply, dev, stations, coordList, officials, feeList, details] = await Promise.all([
+    getFinder(), getScore(), getMacro(), getSupply(), getDevelopments(), getStations(), Promise.all(codes.map(getCoords)), Promise.all(codes.map(getOfficial)), Promise.all(codes.map(getFees)),
     Promise.all(cur.items.map(async (x) => {
       try { requireRegion(x.code); return await getApt(x.code, x.key, 36, true); } catch (e) { return { error: e.message }; }
     })),
@@ -5977,6 +6016,7 @@ async function viewCompare(parts, id) {
   destroyCharts();
   const coords = Object.fromEntries(codes.map((c, i) => [c, coordList[i]]));
   const official = Object.fromEntries(codes.map((c, i) => [c, officials[i]]));
+  const feeBy = Object.fromEntries(codes.map((c, i) => [c, feeList[i]]));
   const { s, rate, rateFrom, canCalc, optsFor, myMax, incomeNote } = budgetContext(macro);
   // 점수의 예산은 내 점수 화면과 같은 기준: 단지 찾기에 직접 넣은 예산이 있으면 그 값
   const budget = findStore.get().budget;
@@ -6001,7 +6041,8 @@ async function viewCompare(parts, id) {
     const row = scored.find((r) => r.code === x.code && r.x.key === key && r.x.band === cur.band);
     const at = coords[x.code] && Object.hasOwn(coords[x.code].apts, key) ? coords[x.code].apts[key] : null;
     const of = official[x.code], price = of && sum.area ? window.Holding.find(of.places, d.apt.dong, d.apt.jibun, sum.area) : null;
-    return { ...col, apt: d.apt, sum, calc, at, official: price, holding: price && window.Holding.tax(price.mid, price.prev), hold: sum.sale && window.Holding.monthly({ price: sum.sale.mid, official: price?.mid ?? null, prev: price?.prev || 0, share: of?.share }), noOfficial: !of, score: row && Sc.total(row.items, weights) };
+    const fe = feeBy[x.code], living = fe && window.Fees.find(fe.apts, d.apt.dong, [d.apt.name, ...A.apartmentNames(x.code, d.apt.dong, d.apt.name, d.apt.jibun)]);
+    return { ...col, apt: d.apt, sum, calc, at, living, noLiving: !fe ? '자료를 받지 못했어요' : !fe.apts ? '경기도는 아직 자료 없음' : '단지를 찾지 못함', official: price, holding: price && window.Holding.tax(price.mid, price.prev), hold: sum.sale && window.Holding.monthly({ price: sum.sale.mid, official: price?.mid ?? null, prev: price?.prev || 0, share: of?.share }), noOfficial: !of, score: row && Sc.total(row.items, weights) };
   });
   const noCalc = () => (!s.supported ? none(s.empty ? '내 조건 입력 필요' : '무주택 실거주만 계산') : none('기준 가격 없음'));
 
@@ -6016,6 +6057,8 @@ async function viewCompare(parts, id) {
     ['한 달 부담', ({ calc, hold: h }) => (calc ? `<b class="num">${h ? '약 ' : ''}${fmtMan(Math.round(calc.pay) + Math.round(h?.month || 0))}</b>${sub(`대출 상환 ${fmtMan(calc.pay)}${h ? ` + 보유세 ${manOr(h.month)}${h.est ? ' (어림)' : ''}` : ' · 보유세 빠짐'}`)}${sub(`${optsFor('').repay === 'principal' ? '원금균등 첫 달' : '원리금균등'}${calc.payRatio != null ? ` · 첫해 소득의 ${fmtPct(calc.payRatio, 0)}` : ''}`)}` : noCalc())],
     ['공시가격', ({ official: x, noOfficial, sum: { sale } }) => (!x ? none(noOfficial ? '자료를 받지 못했어요' : undefined) : `<span class="num">${fmtEok(x.mid)}</span>${sale ? sub(`${sale.old ? '예전' : '최근'} 가격의 ${fmtPct(x.mid / sale.mid, 0)}`) : ''}`)],
     ['한 해 보유세', ({ holding: t, noOfficial }) => (!t ? none(noOfficial ? '자료를 받지 못했어요' : undefined) : `<b class="num">약 ${fmtMan(t.total)} 원</b>${sub(t.comprehensive ? '종합부동산세 포함' : '종합부동산세 없음')}`)],
+    ['관리비 일부 <small>(한 달)</small>', ({ living: x, noLiving, sum }) => (!x ? none(noLiving) : !x.fee ? none('쓸 만한 자료가 적음') : !sum.area ? none('비교할 면적 없음') : `<span class="num">약 ${feeMan(x.fee.total, sum.area)} 원</span>${sub(`${x.heat ? `${x.heat} · ` : ''}${x.fee.items.join('·')}, 운영비${window.Fees.noHeat(x) ? ' (난방비 빠짐)' : ''}`)}`)],
+    ['세대당 주차', ({ living: x, noLiving }) => (!x ? none(noLiving) : !x.cars ? none() : `<span class="num">${x.perHome.toFixed(2)}대</span>${sub(`${x.homes.toLocaleString()}세대`)}`)],
     ['전세가율', ({ sum: { ratio, jeonse, sale } }) => `${ratio != null ? `<span class="num">${fmtPct(ratio, 0)}</span>${jeonse.n < Cp.FEW || sale.n < Cp.FEW ? few(0) : ''}` : none('계산할 거래 없음')}${jeonse ? sub(`전세 중간값 ${fmtEok(jeonse.mid)} (${jeonse.n}건)`) : ''}`],
     ['가까운 역', ({ at }) => (!stations ? none('자료를 받지 못했어요') : !at ? none('위치 자료 없음') : N.nearStations(at, stations.items).slice(0, 2).map((x) => `<div>${esc(x.name.endsWith('역') ? x.name : `${x.name}역`)} <span class="muted num">${N.fmtDistance(x.m)}</span></div>`).join(''))],
     ['호재', (c) => {
@@ -6083,6 +6126,7 @@ async function viewCompare(parts, id) {
       <li>필요 현금·대출·한 달 부담은 최근 가격으로 산다고 보고 계산했어요. 대출 금리 ${rate}% (${rateFrom}). 참고값이며 실제 한도·금리는 금융기관 심사로 정해져요. 규칙 기준일 ${fmtDate(Ln.RULES.asOf)}</li>
       <li>전세가율은 같은 기간, 같은 면적의 전세와 매매 중간값을 나눈 값이에요. 공공임대로 보이는 전세와 일괄 계약은 뺐어요. 내 점수는 면적대 전체로 계산해 숫자가 조금 다를 수 있어요. 점수는 앞으로의 가격을 뜻하지 않아요.</li>
       <li>공시가격은 ${window.Holding.RULES.year}년 같은 면적의 중간값이고, 보유세는 집 한 채를 혼자 이름으로 갖고 직접 산다고 보고 ${window.Holding.RULES.year}년 규칙으로 계산한 참고값이에요. 지역자원시설세, 나이·보유 기간 할인, 오래된 집에 남아 있는 재산세 상한은 넣지 않아 실제와 다를 수 있어요. 자료 ${outLink('https://www.data.go.kr/data/3073746/fileData.do', '국토교통부 주택 공시가격')}</li>
+      <li>관리비는 서울시 파일에 있는 요금과 관리사무소 운영비만 더한 값이에요. ${FEE_LACK} 등은 빠져 실제로는 더 나오고, 한 달 부담에도 더하지 않았어요. 개별난방 단지는 가스비도 따로 내요.</li>
       <li>거리는 단지 중심에서 잰 직선거리예요. 위치를 모르는 새 역은 빠져요. ${supply ? `입주 물량은 임대를 포함한 추정치예요 (${fmtDate(supply.asOf)} 기준). ` : ''}위치 자료 ${outLink('https://www.openstreetmap.org/copyright', '© OpenStreetMap contributors')}, ${outLink('https://docs.overturemaps.org/attribution/', 'Overture Maps')}</li>
     </ul>` : '<p class="card muted">아직 담은 후보가 없어요. 2~4곳을 담으면 가격, 필요 현금, 대출, 호재, 임장 메모를 나란히 볼 수 있어요.</p>'}
     ${others.length ? `<section class="card"><h2>메모를 쓴 다른 단지</h2><ul class="pf-notes">${others.map((m) => `<li><a href="#/a/${m.code}/${encodeURIComponent(m.key)}">${esc(m.key.split('|').slice(1).join('|'))}</a> <span class="muted">${esc(regionShort(m.code))} · ${fmtLocalTime(m.memo.updated)}</span></li>`).join('')}</ul></section>` : ''}`;

@@ -25,6 +25,7 @@ const finder = require('../lib/finder');
 const score = require('../lib/score');
 const stock = require('../lib/stock');
 const holding = require('../lib/holding');
+const fees = require('../lib/fees');
 const regions = require('../data/regions.json');
 const stations = require('../data/stations.json');
 const coords = require('../data/complex-coords.json');
@@ -81,6 +82,9 @@ function write(rel, data) {
 
   // 단지·면적별 공시가격 (로드맵 32번)
   const officialData = holding.validate(JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'official-prices.json'), 'utf8')), regions);
+
+  // 서울 단지별 관리비(일부 항목)와 주차 (로드맵 36번)
+  const feeData = fees.validate(JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'apt-fees.json'), 'utf8')), regions);
 
   const failures = [];
   let total = 0, bytes = 0;
@@ -243,6 +247,7 @@ function write(rel, data) {
   }
   console.log(`단지 좌표: ${located.toLocaleString()}/${listed.toLocaleString()}곳 (${coords.release} 자료), 호재 ${developmentData.items.length}건, 서울 재개발·재건축 ${renewalData.items.length}곳 (${renewalData.asOf} 말)`);
   for (const r of regions) write(`data/official/${r.code}.json`, holding.publish(officialData, r.code, officialShare[r.code]));
+  for (const r of regions) write(`data/fees/${r.code}.json`, fees.publish(feeData, r.code));
   // 이번 달 이전 입주 예정은 뺀다 (이미 입주했거나 미뤄졌을 수 있음)
   write('data/supply.json', supply.publish(supplyData, `${partialYm.slice(0, 4)}-${partialYm.slice(4)}`));
   console.log(`입주 예정: ${supplyData.asOf} 기준, 추적 지역 ${supplyData.kept}행 (그 밖 ${supplyData.dropped}행 제외)`);
@@ -305,6 +310,7 @@ function write(rel, data) {
   fs.copyFileSync(path.join(ROOT, 'lib', 'vault.js'), path.join(DIST, 'vault.js'));
   fs.copyFileSync(path.join(ROOT, 'lib', 'loan.js'), path.join(DIST, 'loan.js'));
   fs.copyFileSync(path.join(ROOT, 'lib', 'holding.js'), path.join(DIST, 'holding.js'));
+  fs.copyFileSync(path.join(ROOT, 'lib', 'fees.js'), path.join(DIST, 'fees.js'));
   fs.copyFileSync(path.join(ROOT, 'lib', 'asking.js'), path.join(DIST, 'asking.js'));
   fs.copyFileSync(path.join(ROOT, 'lib', 'jeonse.js'), path.join(DIST, 'jeonse.js'));
   fs.copyFileSync(path.join(ROOT, 'lib', 'nearby.js'), path.join(DIST, 'nearby.js'));
