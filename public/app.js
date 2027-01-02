@@ -35,6 +35,8 @@ const getDevelopments = () => optional('developments', STATIC ? 'data/developmen
 const getRenewal = () => optional('renewal', STATIC ? 'data/renewal.json' : '/api/renewal');
 const getStations = () => optional('stations', STATIC ? 'data/stations.json' : '/api/stations');
 const getCoords = (code) => optional(`coords/${code}`, STATIC ? `data/coords/${code}.json` : `/api/coords/${code}`);
+// 단지·면적별 공시가격 (로드맵 32번, lib/holding.js). 단지 화면과 후보 비교를 열 때 그 지역 것만 받는다
+const getOfficial = (code) => optional(`official/${code}`, STATIC ? `data/official/${code}.json` : `/api/official/${code}`);
 const getForecasts = () => (state.forecastPromise ||= api(STATIC ? 'data/forecasts.json' : '/api/forecasts').then((d) => (state.forecasts = d)).catch(() => (state.forecasts = { status: 'unavailable', regions: {}, validation: {} })));
 
 // ---------- 방문 측정 (개인정보처리방침 #/privacy, 규칙은 infra/functions/metrics/metrics.mjs) ----------
@@ -2794,6 +2796,43 @@ function nearbyCard(code, key, apt, dev, st, co, rn) {
   </div>`;
 }
 
+// ---------- 단지 상세: 공시가격과 보유세 (로드맵 32번, 계산은 lib/holding.js) ----------
+const OFFICIAL_SITE = 'https://www.realtyprice.kr/';
+// 보유세는 집을 가진 사람이 내는 돈이라 매매 보기에만 둔다. price: 이 면적의 최근 시세(만원), 없으면 null
+function holdingCard(of, apt, area, price) {
+  const box = document.getElementById('holdingCard');
+  if (!box) return;
+  const H = window.Holding, title = '<h2>공시가격과 보유세</h2>';
+  if (!of) { box.innerHTML = `<div class="card">${title}<p class="muted" style="margin:0">공시가격 자료를 불러오지 못했어요. 새로고침하면 다시 받아요.</p></div>`; return; }
+  const x = H.find(of.places, apt.dong, apt.jibun, area);
+  if (!x) {
+    box.innerHTML = `<div class="card">${title}<p class="muted" style="margin:0">${fmtArea(area)}의 ${of.year}년 공시가격을 찾지 못했어요. 새로 지었거나 지번이 바뀐 단지는 빠질 수 있어요. ${outLink(OFFICIAL_SITE, '공시가격 알리미에서 찾아보기')}</p></div>`;
+    return;
+  }
+  const t = H.tax(x.mid, x.prev);
+  const rows = [
+    ['재산세', t.property, x.mid <= H.RULES.property.specialMax ? '1주택자 특례세율' : '공시가격이 9억 원을 넘어 일반 세율'],
+    ['재산세 도시지역분', t.urban, '도시에 있는 집에 더해요'],
+    ['지방교육세', t.education, '재산세의 20%'],
+    ...(t.comprehensive ? [['종합부동산세', t.comprehensive, '공시가격이 12억 원을 넘는 만큼'], ['농어촌특별세', t.rural, '종합부동산세의 20%']] : []),
+  ];
+  box.innerHTML = `<div class="card">${title}
+    <div class="kpis hold-kpis">
+      <div class="kpi"><div class="label">한 해 보유세 (1주택자)</div><div class="value num">약 ${fmtMan(t.total)} 원</div><div class="hint">한 달에 약 ${fmtMan(t.total / 12)} 원${price ? ` · 최근 시세의 ${fmtPct(t.total / price, 2)}` : ''}</div></div>
+      <div class="kpi"><div class="label">${of.year}년 공시가격 (중간값)</div><div class="value num">${fmtEok(x.mid)}</div><div class="hint">${x.min < x.max ? `${fmtEok(x.min)} ~ ${fmtEok(x.max)} · ` : ''}${x.n.toLocaleString()}세대${x.prev ? `<br>지난해보다 ${delta(x.mid / x.prev - 1)}` : ''}</div></div>
+      ${price ? `<div class="kpi"><div class="label">최근 시세 대비 공시가격</div><div class="value num">${fmtPct(x.mid / price, 0)}</div><div class="hint">정부는 1월 1일 시세의 평균 69%로 매겨요</div></div>` : ''}
+    </div>
+    <details class="hold-more"><summary>세금 나눠 보기</summary>
+      <table><thead><tr><th class="l">세금</th><th>금액</th><th class="l">기준</th></tr></thead><tbody>${rows.map(([l, v, why]) => `<tr><td class="l">${l}</td><td class="num">${fmtMan(v)} 원</td><td class="l muted">${why}</td></tr>`).join('')}</tbody></table>
+      <ul class="pf-notes muted">
+        ${x.prev ? '' : '<li>같은 집의 지난해 공시가격을 찾지 못해, 세금이 한꺼번에 오르지 않게 막는 상한을 넣지 못했어요. 실제 세금은 더 적을 수 있어요.</li>'}
+        <li>건물값으로 매기는 지역자원시설세, 나이나 보유 기간에 따른 종합부동산세 할인, 지역별 감면은 넣지 않았어요.</li>
+        <li>세금 규칙은 ${fmtDate(H.RULES.asOf)}에 ${outLink(H.RULES.sources.property, '지방세법 시행령')}과 ${outLink(H.RULES.sources.comprehensive, '종합부동산세법')} 원문으로 확인했어요.</li>
+      </ul></details>
+    <p class="muted tv-note">집 한 채를 갖고 직접 산다고 보고 ${of.year}년 세금 규칙으로 계산한 참고값이에요. 공시가격은 ${of.year}년 1월 1일 기준이고 층과 동에 따라 달라요. ${of.year + 1}년 세금은 공시가격과 규칙이 정해지지 않아 계산하지 않았어요. 자료 ${outLink(of.source, '국토교통부 주택 공시가격')}</p>
+  </div>`;
+}
+
 // ---------- 지역 상세: 한국부동산원 주간지수·매입자 거주지 ----------
 // 전세 보기: 주간 전세지수만 보이고, 매매 기준인 외지인 매입 비중은 뺀다
 function rebCards(code, region) {
@@ -2920,7 +2959,7 @@ async function viewApt(code, key, id) {
     <div class="row" style="margin-bottom:16px"><span class="muted">전용면적 ${tip(areaHelp)}</span><div class="seg" id="areas">${areas.map((a, i) => `<button data-a="${a.area}" class="${a.area === areaSel ? 'on' : ''}${areas.length > AREA_ROWS + 1 && i >= AREA_ROWS ? ' extra' : ''}">${fmtArea(a.area, true)} <span class="muted">(${J ? `전세 ${jCount.get(a.area) || 0}건${jCur.get(a.area) ? ` · 이번 달 ${jCur.get(a.area)}건` : ''}` : a.partialOnly ? `이번 달 ${a.partialCount}건 · 신고 진행 중` : `매매 ${a.count}건${a.partialCount ? ` · 이번 달 ${a.partialCount}건` : ''}`})</span></button>`).join('')}${areas.length > AREA_ROWS + 1 ? `<button type="button" id="areaMore"></button>` : ''}</div>${isPy() ? ` ${tip(AREA_NOTE)}` : ''}</div>
     <p class="watch-note" id="watchNote"></p>
     ${A.apartmentNames(code, apt.dong, apt.name, apt.jibun).length > 1 ? `<p class="muted">원본 명칭: ${esc(A.apartmentNames(code, apt.dong, apt.name, apt.jibun).filter((n) => n !== apt.name).join(', '))}</p>` : ''}
-    <div id="areaView"></div><div id="nearbyCard"></div><div id="syncHeld"></div>${memoCard(code, key, '임장 메모', true)}`;
+    <div id="areaView"></div><div id="holdingCard"></div><div id="nearbyCard"></div><div id="syncHeld"></div>${memoCard(code, key, '임장 메모', true)}`;
   renderHeld();
   Promise.all([getDevelopments(), getStations(), getCoords(code), getRenewal()]).then(([dev, st, co, rn]) => { if (!isStale(id)) nearbyCard(code, key, apt, dev, st, co, rn); });
   bindMonths(monthView, (m) => watch.setMonths(code, key, m));
@@ -2963,10 +3002,19 @@ async function viewApt(code, key, id) {
   }));
   renderWatch();
 
+  // 공시가격은 화면을 그린 뒤에 받는다. 그사이 면적을 바꿨으면 바꾼 면적으로 그린다
+  function renderHolding() {
+    getOfficial(code).then((of) => {
+      if (isStale(id)) return;
+      const ts = d.trades.filter((t) => !t.bulk && A.areaKey(t.area) === areaSel);
+      holdingCard(of, apt, areaSel, ts.length ? median(ts.slice(-3).map((t) => t.price)) : null);
+    });
+  }
   function renderArea() {
     destroyCharts();
     const sel = d.areas.find((a) => a.area === areaSel);
     if (J) { renderJeonseArea(sel); return; }
+    renderHolding();
     // 이번 달에만 거래가 있는 평형: 시세·차트 없이 신고 진행 중인 거래와 전세만 보여 준다
     if (sel.partialOnly) {
       const cur = d.partial.filter((t) => A.areaKey(t.area) === areaSel);
@@ -5744,8 +5792,8 @@ async function viewCompare(parts, id) {
   showLoading(`<h1>후보 비교</h1>${skeleton()}`);
 
   const codes = [...new Set(cur.items.map((x) => x.code))].filter(regionOf);
-  const [finder, data, macro, supply, dev, stations, coordList, details] = await Promise.all([
-    getFinder(), getScore(), getMacro(), getSupply(), getDevelopments(), getStations(), Promise.all(codes.map(getCoords)),
+  const [finder, data, macro, supply, dev, stations, coordList, officials, details] = await Promise.all([
+    getFinder(), getScore(), getMacro(), getSupply(), getDevelopments(), getStations(), Promise.all(codes.map(getCoords)), Promise.all(codes.map(getOfficial)),
     Promise.all(cur.items.map(async (x) => {
       try { requireRegion(x.code); return await getApt(x.code, x.key, 36, true); } catch (e) { return { error: e.message }; }
     })),
@@ -5753,6 +5801,7 @@ async function viewCompare(parts, id) {
   if (isStale(id)) return;
   destroyCharts();
   const coords = Object.fromEntries(codes.map((c, i) => [c, coordList[i]]));
+  const official = Object.fromEntries(codes.map((c, i) => [c, officials[i]]));
   const { s, rate, rateFrom, canCalc, optsFor, myMax, incomeNote } = budgetContext(macro);
   // 점수의 예산은 내 점수 화면과 같은 기준: 단지 찾기에 직접 넣은 예산이 있으면 그 값
   const budget = findStore.get().budget;
@@ -5777,7 +5826,8 @@ async function viewCompare(parts, id) {
     const calc = s.supported && sum.sale ? Ln.evaluate(s, { ...optsFor(x.code, over85), price: sum.sale.mid }) : null;
     const row = scored.find((r) => r.code === x.code && r.x.key === key && r.x.band === cur.band);
     const at = coords[x.code] && Object.hasOwn(coords[x.code].apts, key) ? coords[x.code].apts[key] : null;
-    return { ...col, apt: d.apt, sum, calc, at, score: row && Sc.total(row.items, weights) };
+    const of = official[x.code], price = of && sum.area ? window.Holding.find(of.places, d.apt.dong, d.apt.jibun, sum.area) : null;
+    return { ...col, apt: d.apt, sum, calc, at, official: price, holding: price && window.Holding.tax(price.mid, price.prev), noOfficial: !of, score: row && Sc.total(row.items, weights) };
   });
   const noCalc = () => (!s.supported ? none(s.empty ? '내 조건 입력 필요' : '무주택 실거주만 계산') : none('기준 가격 없음'));
 
@@ -5790,6 +5840,8 @@ async function viewCompare(parts, id) {
     ['내 자금 대비', ({ calc }) => (!calc ? noCalc() : calc.left == null ? none('자금 입력 필요') : calc.left >= 0 ? `<b class="down num">${fmtEok(calc.left)} 남음</b>` : `<b class="up num">${fmtEok(-calc.left)} 부족</b>`)],
     ['최대 대출', ({ calc }) => (calc ? `<span class="num">${fmtEok(calc.loan)}</span>${sub(`${BINDING[calc.binding]} 한도에 걸림`)}` : noCalc())],
     ['월 부담', ({ calc }) => (calc ? `<span class="num">${fmtMan(calc.pay)}</span>${sub(`${optsFor('').repay === 'principal' ? '원금균등 첫 달' : '원리금균등'}${calc.payRatio != null ? ` · 첫해 소득의 ${fmtPct(calc.payRatio, 0)}` : ''}`)}` : noCalc())],
+    ['공시가격', ({ official: x, noOfficial, sum: { sale } }) => (!x ? none(noOfficial ? '자료를 받지 못했어요' : undefined) : `<span class="num">${fmtEok(x.mid)}</span>${sale ? sub(`${sale.old ? '예전' : '최근'} 가격의 ${fmtPct(x.mid / sale.mid, 0)}`) : ''}`)],
+    ['한 해 보유세', ({ holding: t, noOfficial }) => (!t ? none(noOfficial ? '자료를 받지 못했어요' : undefined) : `<b class="num">약 ${fmtMan(t.total)} 원</b>${sub(t.comprehensive ? '종합부동산세 포함' : '종합부동산세 없음')}`)],
     ['전세가율', ({ sum: { ratio, jeonse, sale } }) => `${ratio != null ? `<span class="num">${fmtPct(ratio, 0)}</span>${jeonse.n < Cp.FEW || sale.n < Cp.FEW ? few(0) : ''}` : none('계산할 거래 없음')}${jeonse ? sub(`전세 중간값 ${fmtEok(jeonse.mid)} (${jeonse.n}건)`) : ''}`],
     ['가까운 역', ({ at }) => (!stations ? none('자료를 받지 못했어요') : !at ? none('위치 자료 없음') : N.nearStations(at, stations.items).slice(0, 2).map((x) => `<div>${esc(x.name.endsWith('역') ? x.name : `${x.name}역`)} <span class="muted num">${N.fmtDistance(x.m)}</span></div>`).join(''))],
     ['호재', (c) => {
@@ -5855,6 +5907,7 @@ async function viewCompare(parts, id) {
       <li><b>지난 거래이며, 지금 살 수 있는 매물의 가격이 아니에요.</b> 최근 가격은 ${fmtDate(finder.from)} 뒤(최근 ${finder.months}개월과 이번 달) 같은 면적 매매의 중간값이에요. 직거래와 일괄 거래는 뺐어요. *는 신고가 끝나지 않은 이번 달 계약이에요.</li>
       <li>필요 현금·대출·월 부담은 최근 가격으로 산다고 보고 계산했어요. 대출 금리 ${rate}% (${rateFrom}). 참고값이며 실제 한도·금리는 금융기관 심사로 정해져요. 규칙 기준일 ${fmtDate(Ln.RULES.asOf)}</li>
       <li>전세가율은 같은 기간, 같은 면적의 전세와 매매 중간값을 나눈 값이에요. 내 점수는 면적대 전체로 계산해 숫자가 조금 다를 수 있어요. 점수는 앞으로의 가격을 뜻하지 않아요.</li>
+      <li>공시가격은 ${window.Holding.RULES.year}년 같은 면적의 중간값이고, 보유세는 집 한 채를 갖고 직접 산다고 보고 ${window.Holding.RULES.year}년 규칙으로 계산한 참고값이에요. 지역자원시설세와 나이·보유 기간 할인은 넣지 않았어요. 자료 ${outLink('https://www.data.go.kr/data/3073746/fileData.do', '국토교통부 주택 공시가격')}</li>
       <li>거리는 단지 중심에서 잰 직선거리예요. 위치를 모르는 새 역은 빠져요. ${supply ? `입주 물량은 임대를 포함한 추정치예요 (${fmtDate(supply.asOf)} 기준). ` : ''}위치 자료 ${outLink('https://www.openstreetmap.org/copyright', '© OpenStreetMap contributors')}, ${outLink('https://docs.overturemaps.org/attribution/', 'Overture Maps')}</li>
     </ul>` : '<p class="card muted">아직 담은 후보가 없어요. 2~4곳을 담으면 가격, 필요 현금, 대출, 호재, 임장 메모를 나란히 볼 수 있어요.</p>'}
     ${others.length ? `<section class="card"><h2>메모를 쓴 다른 단지</h2><ul class="pf-notes">${others.map((m) => `<li><a href="#/a/${m.code}/${encodeURIComponent(m.key)}">${esc(m.key.split('|').slice(1).join('|'))}</a> <span class="muted">${esc(regionShort(m.code))} · ${fmtLocalTime(m.memo.updated)}</span></li>`).join('')}</ul></section>` : ''}`;
