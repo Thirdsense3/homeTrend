@@ -1207,6 +1207,11 @@ async function route() {
       parts = ['watch'];
     }
     const view = parts[0];
+    // 단지 찾기는 매매·전세를 주소에 둔다 (뒤로 가기·새로고침). 조건과 금액은 주소에 넣지 않는다
+    if (view === 'find') {
+      if (parts[1] !== 'sale' && parts[1] !== 'jeonse') history.replaceState(history.state, '', `#/find/${state.deal}`);
+      else if (parts[1] !== state.deal) setDeal(parts[1]);
+    }
     const group = view === 'g' && parts[1] ? parts[1] : '서울'; // 개요에서 보는 지역 묶음. 상단 탭은 '시세' 하나다
     const tab = view === 'watch' ? 'watch'
       : view === 'privacy' ? null
@@ -2344,21 +2349,25 @@ function getDeal() { try { return localStorage.getItem('homeTrend.deal') === 'je
 const isJ = () => state.deal === 'jeonse';
 const dealName = () => (isJ() ? '전세' : '매매');
 const SALE_ONLY_NOTE = '새로 확인된 거래·신고가·급등 표시와 국면·예측은 아직 매매만 다뤄요. 위에서 매매로 바꾸면 볼 수 있어요.';
+function setDeal(d) {
+  state.deal = d;
+  try { localStorage.setItem('homeTrend.deal', d); } catch (_) { /* 저장 불가: 이번 방문에만 */ }
+  paintDeal();
+}
+const paintDeal = () => document.querySelectorAll('#deal button').forEach((b) => {
+  b.classList.toggle('on', b.dataset.d === state.deal);
+  b.setAttribute('aria-pressed', String(b.dataset.d === state.deal));
+});
 function initDeal() {
   state.deal = getDeal();
   const seg = document.getElementById('deal');
-  const paint = () => seg.querySelectorAll('button').forEach((b) => {
-    b.classList.toggle('on', b.dataset.d === state.deal);
-    b.setAttribute('aria-pressed', String(b.dataset.d === state.deal));
-  });
-  paint();
+  paintDeal();
   seg.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-d]');
     if (!b || b.dataset.d === state.deal) return;
-    state.deal = b.dataset.d;
-    try { localStorage.setItem('homeTrend.deal', state.deal); } catch (_) { /* 저장 불가: 이번 방문에만 */ }
-    paint();
+    setDeal(b.dataset.d);
     metrics.track('deal', { k: state.deal });
+    if (location.hash.startsWith('#/find')) { location.hash = `#/find/${state.deal}`; return; } // 주소가 바뀌면 화면을 다시 그린다
     if (!state.meta) return; // 첫 화면을 그리는 중이면 그 화면이 바뀐 보기로 그린다
     state.dealSwitch = true;
     route();
@@ -2849,11 +2858,11 @@ function aptBudget(code, area, trades, macro) {
   return { price, typed: !!typed, name: typed ? '내 예산' : '내 가능가', noIncome: !typed && canCalc && s.income == null, near: price >= Math.min(...ps) * 0.7 && price <= Math.max(...ps) * 1.3 };
 }
 const BUDGET_WHY = {
-  empty: '<a href="#/me">내 조건</a>에 자금과 소득을 넣으면 살 수 있는 가격을 차트에 선으로 보여 줘요. <a href="#/find">단지 찾기</a>에 예산을 직접 넣어도 돼요.',
+  empty: '<a href="#/me">내 조건</a>에 자금과 소득을 넣으면 살 수 있는 가격을 차트에 선으로 보여 줘요. <a href="#/find/sale">단지 찾기</a>에 예산을 직접 넣어도 돼요.',
   low: '<a href="#/me">내 조건</a>의 자금으로는 살 수 있는 가격이 나오지 않아 예산선을 그리지 않았어요.',
-  scope: '예산선은 집이 없는 사람이 직접 살 집을 살 때만 계산해요. <a href="#/me">내 조건</a>의 주택 수와 실거주를 확인하거나, <a href="#/find">단지 찾기</a>에 예산을 직접 넣어 주세요.',
+  scope: '예산선은 집이 없는 사람이 직접 살 집을 살 때만 계산해요. <a href="#/me">내 조건</a>의 주택 수와 실거주를 확인하거나, <a href="#/find/sale">단지 찾기</a>에 예산을 직접 넣어 주세요.',
 };
-const budgetText = (b) => (!b ? '' : `<p class="muted tv-note${b.why ? '' : ' budget-text'}"${b.why || state.ap.budget ? '' : ' hidden'}>${b.why ? BUDGET_WHY[b.why] : `${b.typed ? `${b.name} ${fmtEok(b.price)}은 <a href="#/find">단지 찾기</a>에 직접 넣은 값이에요.` : `${b.name} ${fmtEok(b.price)}은 <a href="#/me">내 조건</a>으로 계산한 최대 매수 가능가예요 (단지 찾기처럼 1천만 원 단위로 내림).${b.noIncome ? ' 소득이 비어 있어 소득 기준(DSR)을 빼고 계산했어요.' : ''} 참고값이에요.`}${b.near ? '' : ' 이 단지 거래 가격과 차이가 커서 차트에는 선을 그리지 않았어요.'}`}</p>`);
+const budgetText = (b) => (!b ? '' : `<p class="muted tv-note${b.why ? '' : ' budget-text'}"${b.why || state.ap.budget ? '' : ' hidden'}>${b.why ? BUDGET_WHY[b.why] : `${b.typed ? `${b.name} ${fmtEok(b.price)}은 <a href="#/find/sale">단지 찾기</a>에 직접 넣은 값이에요.` : `${b.name} ${fmtEok(b.price)}은 <a href="#/me">내 조건</a>으로 계산한 최대 매수 가능가예요 (단지 찾기처럼 1천만 원 단위로 내림).${b.noIncome ? ' 소득이 비어 있어 소득 기준(DSR)을 빼고 계산했어요.' : ''} 참고값이에요.`}${b.near ? '' : ' 이 단지 거래 가격과 차이가 커서 차트에는 선을 그리지 않았어요.'}`}</p>`);
 const halfChip = (color) => `<button data-s="band" class="${state.ap.band ? 'on' : ''}" title="눌러서 켜고 끄기"><i class="band" style="background:${css(color)}"></i>최근 거래의 가운데 50%</button>`;
 const halfText = (h, L) => `지난달까지 ${h.months}개월 동안 ${L} ${h.n}건의 가운데 50%는 <b>${h.lo === h.hi ? fmtEok(h.lo) : `${fmtEok(h.lo)} ~ ${fmtEok(h.hi)}`}</b>예요${L === '매매' ? ' (직거래 제외, 1~3층 포함)' : ' (신규·갱신과 1~3층 모두 포함)'}.`;
 const AREA_ROWS = 6; // 거래가 많은 순으로 먼저 보일 면적 수. 고른 면적과 관심 평형은 늘 보인다
@@ -3118,7 +3127,7 @@ function viewPrivacy() {
       <li>관심단지(★)와 관심 평형, 좋아요한 지역(♥) — 동기화 코드를 만들거나 연결하지 않으면 서버로 보내지 않아요(아래).</li>
       <li>테마, 화면 설정(매매/전세 보기, 지역 표의 기본·분석 보기, 첫 방문 안내를 닫았는지 포함), 관심단지별 마지막 확인 시점 — 서버로 보내지 않아요.</li>
       <li>'내 조건' 화면에 넣은 재무 정보(현금·보증금·소득·순자산·기존 대출·주택 수·가구 정보·희망 대출 조건)와 전세 계산에 넣은 보증금·금리·나이 구분 — 평문은 서버로 보내지 않고 측정에도 넣지 않아요. 그 화면을 썼는지도 측정하지 않아요. '다른 기기와 맞추기'를 켰을 때만 암호화한 값을 보내요(아래). '모두 지우기'나 브라우저 사이트 데이터 삭제로 지워요.</li>
-      <li>'단지 찾기' 화면에 넣은 예산·면적대·지역 — 이 브라우저에서만 계산하고 서버로 보내지 않아요. 이 화면을 썼는지도 측정하지 않아요. '내 조건'의 '모두 지우기'로 함께 지워요.</li>
+      <li>'단지 찾기' 화면에 넣은 예산·전세 보증금·면적대·지역 — 이 브라우저에서만 계산하고 서버로 보내지 않아요. 이 화면을 썼는지도 측정하지 않아요. '내 조건'의 '모두 지우기'로 함께 지워요.</li>
       <li>'내 점수' 화면의 가중치와 점수 기록(날짜·가중치·지역과 단지의 점수) — 이 브라우저에서만 계산해요. 가중치는 '다른 기기와 맞추기'를 켰을 때만 암호화해 보내고(아래), 기록은 보내지 않아요. 이 화면을 썼는지도 측정하지 않아요. 기록은 그 화면에서 하나씩 지울 수 있어요.</li>
       <li>'후보 비교'에 담은 단지와 면적 — 이 브라우저에 두고 서버로 보내지 않아요. 비교 화면 주소에는 단지와 면적만 들어가고 재무 숫자와 메모는 넣지 않아요. 이 화면을 썼는지도 측정하지 않아요.</li>
       <li>단지별 임장 메모와 체크리스트 — 평문은 서버로 보내지 않고 측정에도 넣지 않아요. '다른 기기와 맞추기'를 켰을 때만 암호화해 보내요(아래). 메모마다 '메모 지우기'로 지워요.</li>
@@ -4272,6 +4281,9 @@ async function viewProfile([preCode, prePrice, preArea, preJeonse, preN, preDate
       ref: Number.isInteger(n) && n > 0 && /^\d{4}-\d{2}-\d{2}$/.test(preN || '') ? { n, date: preN } : null,
     });
     history.replaceState(history.state, '', '#/me');
+  } else if (preCode === 'jeonse') { // 전세 찾기에서 금액 없이 넘어온다
+    jeonse.set({ on: true });
+    history.replaceState(history.state, '', '#/me');
   } else if (preCode && regionOf(preCode) && Number(prePrice) > 0) {
     // 전세 시세도 같은 단지·면적 값으로 바꾼다. 넘어온 값이 없으면 이전 단지의 값을 지운다
     const deposit = Math.round(Number(preJeonse)) || null;
@@ -4519,7 +4531,7 @@ function profileCalc(Ln, Pf, getProfile) {
         <div class="kpi"><div class="label">${left == null || left >= 0 ? '사고 남는 돈' : '모자란 돈'}</div><div class="value num ${left == null ? '' : left >= 0 ? 'down' : 'up'}">${left == null ? '–' : fmtEok(Math.abs(left))}</div><div class="hint">${left == null ? '가진 돈을 넣어 주세요' : `가진 돈 ${fmtEok(s.funds)} 기준`}</div></div>
         <div class="kpi"><div class="label">${input.repay === 'principal' ? '첫 달 갚는 돈' : '매달 갚는 돈'}</div><div class="value num">${fmtMan(r.pay)}</div><div class="hint">${input.repay === 'principal' ? `조금씩 줄어 마지막 달 ${fmtMan(r.payLast)}` : `${r.term}년 동안 같은 금액`} · 연 ${rate()}%</div></div>
       </div>
-      ${top != null ? `<p class="pf-top">${r.incomeMissing ? '소득 기준을 빼고 계산하면, ' : ''}이 지역에서 가진 돈으로 살 수 있는 가장 비싼 집은 <b>${fmtWon(top)}</b> 정도예요. <a href="#/find">이 돈으로 살 수 있는 단지 찾기 →</a></p>` : ''}
+      ${top != null ? `<p class="pf-top">${r.incomeMissing ? '소득 기준을 빼고 계산하면, ' : ''}이 지역에서 가진 돈으로 살 수 있는 가장 비싼 집은 <b>${fmtWon(top)}</b> 정도예요. <a href="#/find/sale">이 돈으로 살 수 있는 단지 찾기 →</a></p>` : ''}
       ${must.length ? `<h3 class="pf-sub">계약 전에 꼭 알아 둘 것</h3><ul class="pf-notes pf-must">${must.map((n) => `<li>${n}</li>`).join('')}</ul>
       ${tenant.length ? `<details class="pf-more" data-open="tenant"><summary>세입자가 살고 있는 집이라면</summary><ul class="pf-notes">${tenant.map((n) => `<li>${esc(n)}</li>`).join('')}<li>이 화면은 이 요건에 맞는지 판정하지 않아요.</li></ul></details>` : ''}` : ''}
       <h3 class="pf-sub">왜 ${fmtWon(r.loan)}까지만 빌릴 수 있나요?</h3>
@@ -4691,7 +4703,7 @@ function jeonseCalc(Jn, Pf, getProfile) {
     `빌릴 때 이자를 내지 않으면, 연 ${F.loanRate}%로 계산한 이자가 1년에 ${fmtWon(F.loanGain)} 이상일 때 그 이자를 증여로 봐요. 무이자라면 ${fmtWon(Jn.familyLoan())}까지가 그 아래예요.`,
     '빌린 돈으로 인정받으려면 차용증을 쓰고 계좌로 갚은 기록을 남겨야 해요. 갚을 수 없는 금액이면 빌린 돈도 증여로 볼 수 있어요.',
   ])}
-        ${card('보증금이 더 낮은 집 보기', top?.deposit > 0 ? `<p>가진 돈과 은행 전세대출만으로 들어갈 수 있는 가장 비싼 전세는 보증금 <b>${fmtWon(top.deposit)}</b> 정도예요.${top.incomeMissing ? ' 본인 소득을 넣지 않아 소득 기준은 빠졌어요.' : ''}</p>` : '<p>지금 가진 돈으로는 중개 수수료와 보증금의 내 몫을 내기 어려워요.</p>', 'lower', [
+        ${card('보증금이 더 낮은 집 보기', top?.deposit > 0 ? `<p>가진 돈과 은행 전세대출만으로 들어갈 수 있는 가장 비싼 전세는 보증금 <b>${fmtWon(top.deposit)}</b> 정도예요.${top.incomeMissing ? ' 본인 소득을 넣지 않아 소득 기준은 빠졌어요.' : ''} <a href="#/find/jeonse">전세 찾기 →</a></p>` : '<p>지금 가진 돈으로는 중개 수수료와 보증금의 내 몫을 내기 어려워요.</p>', 'lower', [
     '단지 화면에서 전세 보기로 바꾸면 평형별 최근 전세 계약을 볼 수 있어요.',
     `보증금이 ${fmtWon(Jn.RULES.bank.maxDeposit)} 이하면 보증금 반환보증이 함께 들어 있는 주택도시보증공사 대출도 쓸 수 있어요.`,
   ])}
@@ -4770,7 +4782,7 @@ function jeonseCalc(Jn, Pf, getProfile) {
       b.debt.missing && '금리·잔액이나 월 상환액이 비어 있는 대출은 소득 기준에서 빠졌어요.',
     ].filter(Boolean);
     return `<p class="pf-answer">${answer}${caveat}</p>${kpis}
-      ${top && top.deposit > 0 && left >= 0 ? `<p class="pf-top">${top.incomeMissing ? '본인 소득을 넣지 않아 소득 기준을 빼고 계산하면, ' : ''}가진 돈과 은행 전세대출로 들어갈 수 있는 가장 비싼 전세는 보증금 <b>${fmtWon(top.deposit)}</b> 정도예요.</p>` : ''}
+      ${top && top.deposit > 0 && left >= 0 ? `<p class="pf-top">${top.incomeMissing ? '본인 소득을 넣지 않아 소득 기준을 빼고 계산하면, ' : ''}가진 돈과 은행 전세대출로 들어갈 수 있는 가장 비싼 전세는 보증금 <b>${fmtWon(top.deposit)}</b> 정도예요. <a href="#/find/jeonse">이 돈으로 들어갈 수 있는 전세 찾기 →</a></p>` : ''}
       ${left < 0 ? waysHtml(s, opts, top) : ''}
       ${limits}
       ${fundsHtml(s)}
@@ -4853,15 +4865,19 @@ const findStore = {
       scope: ok(v?.scope, ['all', '서울', '경기'], 'all'),
       sort: ok(v?.sort, FIND_SORTS.map(([k]) => k), 'under'),
       budget: Number.isFinite(v?.budget) && v.budget > 0 ? Math.round(v.budget) : null,
+      jeonseBudget: Number.isFinite(v?.jeonseBudget) && v.jeonseBudget > 0 ? Math.round(v.jeonseBudget) : null, // 전세 찾기에 넣은 보증금. 매매 예산과 섞지 않는다
     };
   },
-  set(v) { try { localStorage.setItem(FIND_KEY, JSON.stringify(v)); } catch (_) { /* 저장 불가 */ } },
+  // 바꾼 값만 지금 저장된 값에 합친다. 다른 탭에서 넣거나 지운 예산을 되돌리지 않게
+  set(patch) { try { localStorage.setItem(FIND_KEY, JSON.stringify({ ...this.get(), ...patch })); } catch (_) { /* 저장 불가 */ } },
   clear() { try { localStorage.removeItem(FIND_KEY); } catch (_) { /* 저장 불가 */ } },
 };
-const getFinder = () => (state.finder ||= api(STATIC ? 'data/finder.json' : '/api/finder').catch((e) => { state.finder = null; throw e; }).then((d) => {
-  if (!STATIC && d.missing.length) state.finder = null; // 로컬 서버가 아직 받지 않은 지역이 있으면 다음에 다시 읽는다
+const finderOf = (key, path) => () => (state[key] ||= api(STATIC ? `data/${path}.json` : `/api/${path}`).catch((e) => { state[key] = null; throw e; }).then((d) => {
+  if (!STATIC && d.missing.length) state[key] = null; // 로컬 서버가 아직 받지 않은 지역이 있으면 다음에 다시 읽는다
   return d;
 }));
+const getFinder = finderOf('finder', 'finder');
+const getFinderJeonse = finderOf('finderJeonse', 'finder-jeonse'); // 신규 전세만. 가격 자리에 보증금이 들어 있다
 // 면적대 이름. 평 단위에서는 흔히 부르는 평형으로 적는다
 function bandName(id) {
   const b = window.Finder.BANDS.find((x) => x.id === id);
@@ -4897,21 +4913,43 @@ function budgetContext(macro) {
   return { s, rate, rateFrom, canCalc, optsFor, myMax, incomeNote };
 }
 
+// 내 조건으로 구하는 들어갈 수 있는 가장 비싼 전세. 금리·나이는 '내 조건'의 전세 계산에 넣은 값을 같이 쓴다. 지역·면적과 관계없이 같다
+function jeonseBudget(macro) {
+  const Jn = window.Jeonse, saved = jeonseStore.get();
+  const ref = macro?.series?.find((x) => x.id === 'jeonseLoanRate')?.points?.at(-1);
+  const rate = saved.rate ?? ref?.[1] ?? 4;
+  const rateFrom = saved.rate != null ? '내 조건에 넣은 값' : ref ? `한국은행 ${fmtYm(ref[0])} 평균` : '기본값';
+  const s = window.Profile.summary(profileStore.get());
+  const canCalc = s.funds != null && !(s.profile.homes > 0);
+  const at = (deposit) => Jn.evaluate(s, { deposit, rate, age: saved.age });
+  const top = canCalc ? Jn.maxDeposit(s, { rate, age: saved.age }) : null;
+  return { s, rate, rateFrom, canCalc, at, top };
+}
+
+// 매매와 전세가 같은 화면을 쓴다. J(전세 보기)면 신규 전세의 보증금을 내가 들어갈 수 있는 보증금과 견준다 (로드맵 30번)
 async function viewFind(id) {
-  const Ln = window.Loan, Pf = window.Profile, Fd = window.Finder;
-  showLoading(`<h1>내 돈으로 살 수 있는 단지 찾기</h1>${skeleton()}`);
-  const [data, macro] = await Promise.all([getFinder(), getMacro(), getSupply()]);
+  const Ln = window.Loan, Jn = window.Jeonse, Pf = window.Profile, Fd = window.Finder;
+  const J = isJ();
+  const title = J ? '내 돈으로 들어갈 수 있는 전세 찾기' : '내 돈으로 살 수 있는 단지 찾기';
+  showLoading(`<h1>${title}</h1>${skeleton()}`);
+  const [data, macro] = await Promise.all([J ? getFinderJeonse() : getFinder(), getMacro(), getSupply()]);
   if (isStale(id)) return;
   destroyCharts();
   const input = findStore.get();
   const open = (state.findOpen ||= new Set()); // 펼친 지역 (이번 방문에서만)
-  const full = new Set(); // 단지를 모두 펼친 지역
-  const { s, rate, rateFrom, canCalc, optsFor, myMax, incomeNote } = budgetContext(macro);
-  const limit = (code, over85) => input.budget ?? myMax(code, over85) ?? 0;
+  const kept = visit();
+  const full = new Set(kept.full); // 단지를 모두 펼친 지역. 뒤로 돌아오면 되살린다
+  const budgetKey = J ? 'jeonseBudget' : 'budget';
+  const typed = () => input[budgetKey];
+  const ctx = J ? jeonseBudget(macro) : budgetContext(macro);
+  const { s, rate, rateFrom, canCalc, optsFor, myMax, incomeNote } = ctx;
+  const limit = (code, over85) => typed() ?? (J ? ctx.top?.deposit : myMax(code, over85)) ?? 0;
+  const range1 = J ? '보증금 범위' : '거래 가격 범위'; // 표의 말
+  const moneyHint = () => (typed() ? fmtEok(typed()) : `넣으면 모든 지역에서 이 ${J ? '보증금' : '가격'}으로 찾아요`);
   let badBudget = false; // 예산 칸에 숫자가 아닌 값이 있음 → 내 조건 값으로 슬쩍 바꿔 찾지 않는다
   const isPart = (date) => date.slice(0, 7).replace('-', '') === data.partial;
   const inScope = () => state.meta.regions.filter((r) => input.scope === 'all' || r.group === input.scope);
-  const word = () => (input.budget ? '예산' : '가능가'); // 무엇을 기준으로 찾는지
+  const word = () => (typed() ? (J ? '넣은 보증금' : '예산') : J ? '가능 보증금' : '가능가'); // 무엇을 기준으로 찾는지
   const signed = (v) => (v == null ? '–' : `<span class="${v >= 0 ? 'down' : 'up'}">${v >= 0 ? fmtEok(v) : `${fmtEok(-v)} 부족`}</span>`);
   const range = (a, b) => (a === b ? fmtEok(a) : `${fmtEok(a)} ~ ${fmtEok(b)}`);
   const short = (name) => name.replace(/ \(.+\)/, '');
@@ -4932,15 +4970,37 @@ async function viewFind(id) {
         <div class="hint">${r ? `대출 ${fmtEok(r.loan)} (${BINDING[r.binding]} 한도) · 필요 현금 ${fmtEok(r.need)} · ${fmtEok(r.left)} 남음` : '지금 자금으로는 1천만 원짜리도 어려워요'}</div></div>`;
     }).join('');
   }
+  function jeonseBudgetHtml() {
+    const why = s.profile.homes > 0 ? '전세대출은 집이 없는 사람만 계산해요. 내 조건의 주택 수를 확인해 주세요.'
+      : s.funds == null ? '내 조건에 가진 돈과 소득을 넣으면 들어갈 수 있는 가장 비싼 전세를 계산해요.' : '';
+    const kpi = (label, value, hint) => `<div class="kpi"><div class="label">${label}</div><div class="value num">${value}</div><div class="hint">${hint}</div></div>`;
+    const top = ctx.top?.deposit, r = top ? ctx.at(top) : null;
+    const notes = [
+      ...(canCalc ? s.notes.filter((n) => n.id === 'repay').map((n) => esc(n.text)) : []), // 가능 보증금이 0이어도 까닭을 알 수 있게
+      ...(!r ? [] : [
+      r.incomeMissing && `${r.bank.id === 'sgi' ? '본인 ' : ''}소득이 없어 소득 기준을 빼고 계산했어요. 실제로는 덜 빌릴 수 있어요.`,
+      r.bank.debt.missing && '금리·잔액이나 월 상환액이 비어 있는 대출은 소득 기준에서 빠졌어요. 실제로는 덜 빌릴 수 있어요.',
+      s.profile.homes == null && '주택 수를 넣지 않아 집이 없다고 보고 계산했어요.',
+      ]),
+    ].filter(Boolean);
+    return `${canCalc || typed() ? `<div class="kpis find-kpis">
+        ${typed() ? kpi('직접 넣은 보증금 · 이 값으로 찾는 중', fmtEok(typed()), '모든 지역·면적에 같은 값을 써요') : ''}
+        ${canCalc ? kpi('들어갈 수 있는 가장 비싼 전세', r ? fmtEok(top) : '없음', r ? `대출 ${fmtEok(r.plan.loan)} · 내 돈 ${fmtEok(top + r.broker.fee - r.plan.loan)} · 한 달 이자 ${fmtMan(r.plan.interest)}` : '지금 가진 돈으로는 보증금의 내 몫과 중개 수수료를 내기 어려워요') : ''}</div>` : ''}
+      ${why ? `<p class="find-need">${why} <a href="#/me">내 조건 넣기 →</a>${typed() ? '' : ' 또는 위에 보증금을 직접 넣어 주세요.'}</p>` : ''}
+      ${notes.length ? `<p class="find-need">${notes.join(' ')} <a href="#/me">내 조건 넣기 →</a></p>` : ''}
+      ${r ? `<p class="muted pf-fine">가진 돈 ${fmtEok(s.funds)}${s.repay ? `(지금 전세대출 ${fmtEok(s.repay)}을 갚은 뒤)` : ''}에 ${r.bank.id === 'sgi' ? '서울보증보험 보증 대출(KB국민은행 기준)' : '주택도시보증공사 보증 대출'}을 더한 금액이에요. 대출 금리 ${rate}% (${rateFrom}). 버팀목 같은 지원 대출은 넣지 않았고, 실제 한도는 은행 심사로 정해져요. 규칙 기준일 ${fmtDate(Jn.RULES.asOf)} · <a href="#/me/jeonse">자세히 계산하기</a></p>` : ''}`;
+  }
   function budgetHtml() {
+    if (J) return jeonseBudgetHtml();
+    const repayNote = s.notes.filter((n) => n.id === 'repay').map((n) => n.text).join(' ');
     const why = s.empty ? '내 조건에 자금·소득·주택 수를 넣으면 최대 매수 가능가를 계산해요.'
       : !s.supported ? '최대 매수 가능가는 무주택 실거주 매수만 계산해요. 내 조건의 주택 수와 실거주 목적을 확인해 주세요.'
         : s.funds == null ? '내 조건에 쓸 수 있는 자금을 넣으면 최대 매수 가능가를 계산해요.' : '';
     const manual = input.budget ? `<div class="kpi"><div class="label">직접 넣은 예산 · 이 값으로 찾는 중</div><div class="value num">${fmtEok(input.budget)}</div><div class="hint">지역·면적과 관계없이 같은 가격을 써요</div></div>` : '';
     return `${canCalc || manual ? `<div class="kpis find-kpis">${manual}${canCalc ? limitCards() : ''}</div>` : ''}
       ${why ? `<p class="find-need">${why} <a href="#/me">내 조건 넣기 →</a>${input.budget ? '' : ' 또는 위에 예산을 직접 넣어 주세요.'}</p>` : ''}
-      ${canCalc && incomeNote ? `<p class="find-need">${incomeNote} <a href="#/me">내 조건 넣기 →</a></p>` : ''}
-      ${canCalc ? `<p class="muted pf-fine">1천만 원 단위로 필요 현금(매매가 − 대출 + 세금·비용)이 내 자금 ${fmtEok(s.funds)}${s.repay ? `(지금 전세대출 ${fmtEok(s.repay)}을 갚은 뒤)` : ''} 이하인 가장 높은 가격이에요. 대출 금리 ${rate}% (${rateFrom}). 참고값이며 실제 한도·금리는 금융기관 심사로 정해져요. 규칙 기준일 ${fmtDate(Ln.RULES.asOf)} · <a href="#/me">자세한 계산은 내 조건</a></p>` : ''}`;
+      ${canCalc && (incomeNote || repayNote) ? `<p class="find-need">${[incomeNote, esc(repayNote)].filter(Boolean).join(' ')} <a href="#/me">내 조건 넣기 →</a></p>` : ''}
+      ${canCalc ? `<p class="muted pf-fine">1천만 원 단위로 필요 현금(매매가 − 대출 + 세금·비용)이 내 자금 ${fmtEok(s.funds)}${s.repay ? `(지금 전세대출 ${fmtEok(s.repay)}을 갚은 뒤)` : ''} 이하인 가장 높은 가격이에요. 대출 금리 ${rate}% (${rateFrom}). 참고값이며 실제 한도·금리는 금융기관 심사로 정해져요. 규칙 기준일 ${fmtDate(Ln.RULES.asOf)} · <a href="#/me">자세히 계산하기</a></p>` : ''}`;
   }
 
   const supplyText = (code) => {
@@ -4954,39 +5014,44 @@ async function viewFind(id) {
     ratio: (a, b) => b.under / b.total - a.under / a.total || b.under - a.under,
     last: (a, b) => b.lastUnder.date.localeCompare(a.lastUnder.date) || b.under - a.under,
   };
+  // 상한 이하 계약의 중간값으로 들어간다고 볼 때 빌릴 돈과 이자. 모자라면 모자란 금액
+  const jeonseCost = (x) => {
+    const P = canCalc ? ctx.at(x.midUnder).plan : null;
+    return `${!P ? '–' : P.left < 0 ? signed(P.left) : P.loan ? `${fmtEok(P.loan)} <span class="muted">· 월 ${fmtMan(P.interest)}</span>` : '대출 없이 가능'}<div class="muted find-sub">${fmtEok(x.midUnder)} 기준 <a href="#/me/jeonse/${x.midUnder}/${x.area}">계산하기</a></div>`;
+  };
   const itemRow = (code, x) => {
-    const left = canCalc ? Ln.evaluate(s, { ...optsFor(code, Fd.isOver85(x.band)), price: x.midUnder }).left : null;
+    const left = canCalc && !J ? Ln.evaluate(s, { ...optsFor(code, Fd.isOver85(x.band)), price: x.midUnder }).left : null;
     const on = watch.has(code, x.key);
     return `<tr>
       <td class="l"><a href="#/a/${code}/${encodeURIComponent(x.key)}" data-open="${esc(x.key)}" data-area="${x.area}">${esc(x.apt)}</a><div class="muted find-sub">${esc(x.dong)}${x.built ? ` · ${x.built}년` : ''} · ${fmtArea(x.area, true)}</div></td>
       <td data-label="${word()} 이하 / 전체"><b>${x.under}</b> / ${x.total}건</td>
-      <td data-label="거래 가격 범위">${range(x.min, x.max)}</td>
+      <td data-label="${range1}">${range(x.min, x.max)}</td>
       <td data-label="마지막 계약">${fmtDate(x.last)}${isPart(x.last) ? '<span class="muted">*</span>' : ''}</td>
       <td data-label="${word()} 이하 마지막">${fmtEok(x.lastUnder.price)}<div class="muted find-sub">${fmtDate(x.lastUnder.date)}${isPart(x.lastUnder.date) ? '*' : ''}</div></td>
-      <td data-label="필요 현금 여유">${signed(left)}<div class="muted find-sub">${fmtEok(x.midUnder)} 기준</div></td>
-      <td data-label=""><button type="button" class="star ${on ? 'on' : ''}" data-star="${esc(x.key)}" data-area="${x.area}" aria-pressed="${on}" aria-label="${esc(x.apt)} 관심단지에 저장" title="관심단지에 저장 (${fmtArea(x.area, true)}를 관심 평형으로)">★</button>${cmpButton(code, x.key, x.area)}</td>
+      ${J ? `<td data-label="빌릴 돈 · 한 달 이자">${jeonseCost(x)}</td>` : `<td data-label="필요 현금 여유">${signed(left)}<div class="muted find-sub">${fmtEok(x.midUnder)} 기준</div></td>`}
+      <td data-label=""><button type="button" class="star ${on ? 'on' : ''}" data-star="${esc(x.key)}" data-area="${x.area}" aria-pressed="${on}" aria-label="${esc(x.apt)} 관심단지에 저장" title="관심단지에 저장 (${fmtArea(x.area, true)}를 관심 평형으로)">★</button>${J ? '' : cmpButton(code, x.key, x.area)}</td>
     </tr>`;
   };
   function itemsHtml(r) {
     const items = [...r.items].sort(sorters[input.sort]);
     const shown = full.has(r.code) ? items : items.slice(0, FIND_ROWS);
-    return `<div class="table-wrap mcards"><table><thead><tr><th class="l">단지 · 가장 많이 거래된 면적</th><th>${word()} 이하 / 전체</th><th>거래 가격 범위</th><th>마지막 계약</th><th>${word()} 이하 마지막</th><th>필요 현금 여유</th><th></th></tr></thead>
+    return `<div class="table-wrap mcards"><table><thead><tr><th class="l">단지 · ${word()} 이하에서 가장 많은 면적</th><th>${word()} 이하 / 전체</th><th>${range1}</th><th>마지막 계약</th><th>${word()} 이하 마지막</th><th>${J ? '빌릴 돈 · 한 달 이자' : '필요 현금 여유'}</th><th></th></tr></thead>
       <tbody>${shown.map((x) => itemRow(r.code, x)).join('')}</tbody></table></div>
       ${shown.length < items.length ? `<button type="button" class="btn" data-more="${r.code}">${items.length - shown.length}개 더 보기</button>` : ''}
       <p class="links find-links"><a href="#/r/${r.code}">${esc(short(regionOf(r.code).name))} 지역 화면 →</a></p>`;
   }
   let results = [];
   function regionHtml(r) {
-    const zone = Ln.landPermitZone(r.code);
+    const zone = !J && Ln.landPermitZone(r.code); // 토지거래허가와 규제지역은 매수에만 적용된다
     const cell = (label, v) => `<span><small>${label}</small>${v}</span>`;
     return `<details class="card find-region" data-code="${r.code}" ${open.has(r.code) ? 'open' : ''}>
       <summary><div class="find-name"><b>${esc(short(regionOf(r.code).name))}</b>
-          ${zone ? `<span class="tag high">토지거래허가 ~${fmtDate(zone.until)}</span>` : Ln.isRegulated(r.code) ? '<span class="tag">규제지역</span>' : ''}
+          ${zone ? `<span class="tag high">토지거래허가 ~${fmtDate(zone.until)}</span>` : !J && Ln.isRegulated(r.code) ? '<span class="tag">규제지역</span>' : ''}
           ${data.missing.includes(r.code) ? '<span class="tag">일부 달 자료 누락</span>' : ''}</div>
         <div class="find-stats num">
-          ${cell(`${word()} 이하 거래`, `<b>${r.under.toLocaleString()}</b> / ${r.total.toLocaleString()}건`)}
+          ${cell(`${word()} 이하 ${J ? '계약' : '거래'}`, `<b>${r.under.toLocaleString()}</b> / ${r.total.toLocaleString()}건`)}
           ${cell('단지', `<b>${r.aptsUnder}</b> / ${r.apts}곳`)}
-          ${cell('거래 가격 범위', range(r.min, r.max))}
+          ${cell(range1, range(r.min, r.max))}
           ${cell('마지막 계약', fmtDate(r.last))}
           ${state.supply ? cell('입주 예정 (추정)', supplyText(r.code)) : ''}
         </div></summary>
@@ -4995,35 +5060,43 @@ async function viewFind(id) {
   function render() {
     const out = document.getElementById('findOut');
     document.getElementById('findBudget').innerHTML = budgetHtml();
-    if (badBudget) { results = []; out.innerHTML = '<p class="card muted">예산을 만원 단위 숫자로 넣어 주세요. 8억이면 80000이에요. 비우면 내 조건으로 계산해요.</p>'; return; }
-    if (!input.budget && !canCalc) { results = []; out.innerHTML = ''; return; }
+    if (badBudget) { results = []; out.innerHTML = `<p class="card muted">${J ? '보증금을 만원 단위 숫자로 넣어 주세요. 4억이면 40000이에요' : '예산을 만원 단위 숫자로 넣어 주세요. 8억이면 80000이에요'}. 비우면 내 조건으로 계산해요.</p>`; return; }
+    if (!typed() && !canCalc) { results = []; out.innerHTML = ''; return; }
     const all = Fd.search(data, { band: input.band, codes: inScope().map((r) => r.code), limit });
-    results = all.filter((r) => r.under).sort(sorters[input.sort]);
+    // 단지 줄의 면적은 상한 이하로 가장 많이 거래된 면적이고, 중간값도 그 면적 거래로 구한다. 금액과 다른 면적으로 계산하거나 저장하지 않게
+    results = all.filter((r) => r.under).sort(sorters[input.sort]).map((r) => ({ ...r, items: r.items.map((x) => ({ ...x, area: x.areaUnder, midUnder: x.midAreaUnder })) }));
     const none = all.filter((r) => !r.under);
     const sum = (k) => all.reduce((a, r) => a + r[k], 0);
     const lost = all.filter((r) => data.missing.includes(r.code)).map((r) => esc(short(regionOf(r.code).name)));
     const bandText = input.band === 'all' ? '모든 면적' : `전용 ${bandName(input.band)}`;
-    out.innerHTML = `<p class="lead">${fmtDate(data.from)}부터 ${bandText}에서 ${word()} 이하로 체결된 거래가 있었던 곳은 <b>${results.length}개 지역, ${sum('aptsUnder').toLocaleString()}개 단지</b>예요. <span class="muted">(전체 ${sum('total').toLocaleString()}건 중 ${sum('under').toLocaleString()}건)</span></p>
-      <p class="find-past"><b>지난 거래이며, 지금 살 수 있는 매물이 아니에요.</b> 현재 매물과 호가는 단지 화면의 링크에서 확인하세요.</p>
+    out.innerHTML = `<p class="lead" role="status">${fmtDate(data.from)}부터 ${bandText}에서 ${J && !typed() ? `가능 보증금(${fmtEok(ctx.top.deposit)})` : word()} 이하로 ${J ? '새로 계약한 전세가' : '체결된 거래가'} 있었던 곳은 <b>${results.length}개 지역, ${sum('aptsUnder').toLocaleString()}개 단지</b>예요. <span class="muted">(전체 ${sum('total').toLocaleString()}건 중 ${sum('under').toLocaleString()}건)</span></p>
+      <p class="find-past"><b>지난 ${J ? '계약이며, 지금 나온 전세' : '거래이며, 지금 살 수 있는'} 매물이 아니에요.</b> 현재 매물과 호가는 단지 화면의 링크에서 확인하세요.${J ? ' 공공임대처럼 입주 자격을 따지는 단지도 섞여 있을 수 있어요.' : ''}</p>
       ${lost.length ? `<p class="find-past">거래 자료를 다 받지 못한 지역이 있어 실제보다 적게 나올 수 있어요: ${lost.length > 8 ? `${lost.slice(0, 8).join(', ')} 외 ${lost.length - 8}곳` : lost.join(', ')}</p>` : ''}
-      ${results.map(regionHtml).join('') || `<p class="card muted">이 조건으로는 ${word()} 이하로 체결된 거래가 없어요. 면적대나 지역을 넓혀 보세요.</p>`}
-      ${results.length && none.length ? `<p class="muted pf-fine">${word()} 이하 거래가 없던 지역: ${none.map((r) => `${esc(short(regionOf(r.code).name))}${data.missing.includes(r.code) ? ' (일부 달 자료 누락)' : ''}`).join(', ')}</p>` : ''}
-      <ul class="pf-notes muted">
+      ${results.map(regionHtml).join('') || `<p class="card muted">이 조건으로는 ${word()} 이하로 ${J ? '새로 계약한 전세가' : '체결된 거래가'} 없어요. 면적대나 지역을 넓혀 보세요.</p>`}
+      ${results.length && none.length ? `<p class="muted pf-fine">${word()} 이하 ${J ? '신규 전세가' : '거래가'} 없던 지역: ${none.map((r) => `${esc(short(regionOf(r.code).name))}${data.missing.includes(r.code) ? ' (일부 달 자료 누락)' : ''}`).join(', ')}</p>` : ''}
+      ${J ? `<details class="find-notes muted"><summary>어떤 계약을 보여 주나요?</summary><ul class="pf-notes">
+        <li>최근 ${data.months}개월과 이번 달에 새로 맺은 전세예요. 갱신 계약은 살던 사람의 보증금이라 뺐고, 신규인지 적혀 있지 않은 계약도 뺐어요.</li>
+        <li>이번 달과 지난달 계약은 신고가 끝나지 않아 더 늘 수 있어요. *는 이번 달 계약이에요.</li>
+        <li>같은 날 한 단지에서 10건 이상 맺은 계약은 뺐어요. 한 단지의 같은 면적대에 새 계약이 5건 이상이면, 보증금이 ㎡당 중간값의 절반보다 낮은 계약도 뺐어요.</li>
+        <li>빌릴 돈은 줄에 적힌 면적의 ${word()} 이하 계약 중간값에서 가진 돈을 모두 쓰고 모자란 금액이에요.</li>
+        ${state.supply ? `<li>입주 예정은 지역 전체의 분양·임대를 더한 추정치예요 (${fmtDate(state.supply.asOf)} 기준).</li>` : ''}
+      </ul></details>
+      <p class="muted pf-fine">집주인의 빚이나 집값에 따라 대출과 보증금 반환보증이 거절될 수 있어요. 계약하기 전에 등기부등본과 보증 가입 여부를 확인하세요.</p>` : `<ul class="pf-notes muted">
         <li>최근 ${data.months}개월과 이번 달의 매매예요. 가족 간 저가 거래가 섞일 수 있는 직거래(신고된 유형 기준)와 통매각 같은 일괄 거래는 뺐어요. 이번 달과 지난달은 신고가 끝나지 않아 거래가 더 늘 수 있어요 (*는 이번 달 계약).</li>
-        <li>필요 현금 여유는 그 단지의 ${word()} 이하 거래 중간값으로 산다고 볼 때 내 자금에서 필요 현금을 뺀 돈이에요. 층·동·수리 상태에 따라 실제 가격은 달라요.</li>
+        <li>필요 현금 여유는 줄에 적힌 면적의 ${word()} 이하 거래 중간값으로 산다고 볼 때 내 자금에서 필요 현금을 뺀 돈이에요. 층·동·수리 상태에 따라 실제 가격은 달라요.</li>
         <li>토지거래허가구역은 계약 전에 허가를 받아야 하고 ${Ln.RULES.landPermit.residenceYears}년 실거주 의무가 있어요.</li>
         ${state.supply ? `<li>입주 예정은 지역 전체의 분양·임대를 더한 추정치예요 (${fmtDate(state.supply.asOf)} 기준).</li>` : ''}
-      </ul>`;
+      </ul>`}`;
   }
 
   const opt = (v, label, cur) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${label}</option>`;
-  app.innerHTML = `<h1>내 돈으로 살 수 있는 단지 찾기</h1>
-    <p class="pf-private">계산은 <b>이 기기의 브라우저에서만</b> 해요. 여기에 넣은 예산은 측정·주소·서버로 보내지 않아요.${isJ() ? ' 이 화면은 전세 보기에서도 매매 기준이에요.' : ''}</p>
+  app.innerHTML = `<h1>${title}</h1>
+    <p class="pf-private">계산은 <b>이 기기의 브라우저에서만</b> 해요. 여기에 넣은 ${J ? '보증금' : '예산'}은 측정·주소·서버로 보내지 않아요.</p>
     <section class="card"><form id="findForm" class="pf-grid" autocomplete="off">
       <label class="pf-field"><span>면적대 (전용)</span><select name="band">${Fd.BANDS.map((b) => opt(b.id, bandName(b.id), input.band)).join('')}${opt('all', '모든 면적', input.band)}</select></label>
       <label class="pf-field"><span>지역</span><select name="scope">${opt('all', '서울 + 경기', input.scope)}${opt('서울', '서울', input.scope)}${opt('경기', '경기', input.scope)}</select></label>
-      <label class="pf-field"><span>예산 직접 넣기 ${tip('비워 두면 내 조건으로 계산한 최대 매수 가능가를 써요. 넣으면 모든 지역에 이 가격을 써요.')}</span><span class="pf-input"><input type="text" inputmode="numeric" name="budget" value="${input.budget ?? ''}" placeholder="비우면 내 조건으로 계산" autocomplete="off"><em>만원</em></span><small class="muted" id="findEok">${input.budget ? fmtEok(input.budget) : ''}</small></label>
-      <label class="pf-field"><span>정렬</span><select name="sort">${FIND_SORTS.map(([v, l]) => opt(v, l, input.sort)).join('')}</select></label>
+      <label class="pf-field"><span>${J ? '찾을 보증금' : '찾을 예산'} (선택)</span><span class="pf-input"><input type="text" inputmode="numeric" name="budget" value="${typed() ?? ''}" placeholder="비우면 내 조건으로 계산" autocomplete="off" aria-describedby="findEok"><em>만원</em></span><small class="muted" id="findEok" aria-live="polite">${moneyHint()}</small></label>
+      <label class="pf-field"><span>정렬</span><select name="sort">${FIND_SORTS.map(([v, l]) => opt(v, J ? l.replace('가격', '보증금').replace('거래', '계약') : l, input.sort)).join('')}</select></label>
     </form><div id="findBudget"></div></section>
     <div id="findOut"></div>`;
   const form = document.getElementById('findForm');
@@ -5031,13 +5104,15 @@ async function viewFind(id) {
   form.addEventListener('input', (e) => {
     const { name, value } = e.target;
     if (name === 'budget') {
-      input.budget = Pf.normalize({ cash: value }).cash || null;
-      badBudget = !!value.trim() && !input.budget;
+      input[budgetKey] = Pf.normalize({ cash: value }).cash || null;
+      badBudget = !!value.trim() && !typed();
       e.target.setAttribute('aria-invalid', badBudget);
-      document.getElementById('findEok').textContent = badBudget ? '만원 단위 숫자로 넣어 주세요' : input.budget ? fmtEok(input.budget) : '';
+      document.getElementById('findEok').textContent = badBudget ? '만원 단위 숫자로 넣어 주세요' : moneyHint();
     } else input[name] = value;
-    findStore.set(input);
+    const k = name === 'budget' ? budgetKey : name;
+    findStore.set({ [k]: input[k] });
     full.clear();
+    kept.full = [];
     render();
   });
   const out = document.getElementById('findOut');
@@ -5055,7 +5130,7 @@ async function viewFind(id) {
     if (!box) return;
     const code = box.dataset.code, r = results.find((x) => x.code === code);
     const more = e.target.closest('[data-more]'), star = e.target.closest('[data-star]'), link = e.target.closest('[data-open]');
-    if (more) { full.add(code); box.querySelector('.find-items').innerHTML = itemsHtml(r); }
+    if (more) { full.add(code); kept.full = [...full]; box.querySelector('.find-items').innerHTML = itemsHtml(r); }
     // 단지 화면이 이 면적대에서 가장 많이 거래된 면적으로 열리게 한다
     if (link) state.aptArea = { ...(state.aptArea || {}), [`${code}:${link.dataset.open}`]: link.dataset.area };
     if (star) {
@@ -5302,9 +5377,9 @@ async function viewScore(id) {
         <label class="pf-field"><span>면적대 (전용)</span><select name="band">${Fd.BANDS.map((b) => opt(b.id, bandName(b.id), cond.band)).join('')}${opt('all', '모든 면적', cond.band)}</select></label>
         <label class="pf-field"><span>지역</span><select name="scope">${opt('all', '서울 + 경기', cond.scope)}${opt('서울', '서울', cond.scope)}${opt('경기', '경기', cond.scope)}</select></label>
       </form>
-      <p class="find-need">${cond.budget ? `단지 찾기에 직접 넣은 예산 ${fmtEok(cond.budget)}으로 계산해요. <a href="#/find">바꾸기 →</a>`
-        : canCalc ? `<a href="#/me">내 조건</a>으로 계산한 최대 매수 가능가를 써요. 지역 규제와 면적에 따라 달라요. <a href="#/find">가능가 보기 →</a>${incomeNote ? ` ${incomeNote}` : ''}`
-          : '내 예산 적합도는 아직 빠져 있어요. <a href="#/me">내 조건 넣기 →</a> 또는 <a href="#/find">예산 직접 넣기 →</a>'}</p>
+      <p class="find-need">${cond.budget ? `단지 찾기에 직접 넣은 예산 ${fmtEok(cond.budget)}으로 계산해요. <a href="#/find/sale">바꾸기 →</a>`
+        : canCalc ? `<a href="#/me">내 조건</a>으로 계산한 최대 매수 가능가를 써요. 지역 규제와 면적에 따라 달라요. <a href="#/find/sale">가능가 보기 →</a>${incomeNote ? ` ${incomeNote}` : ''}`
+          : '내 예산 적합도는 아직 빠져 있어요. <a href="#/me">내 조건 넣기 →</a> 또는 <a href="#/find/sale">예산 직접 넣기 →</a>'}</p>
     </section>
     <div class="row score-bar"><div class="seg" id="scoreTab"><button type="button" data-t="region">지역 순위</button><button type="button" data-t="apt">단지 순위</button></div>
       <span id="scoreAptOpts" class="row" hidden><select id="scoreRegion" aria-label="단지 순위를 볼 지역"></select>
@@ -5329,7 +5404,7 @@ async function viewScore(id) {
   document.getElementById('scoreReset').addEventListener('click', () => { w = Sc.normalizeWeights(null); saveWeights(); drawWeights(); render(); });
   document.getElementById('scoreCond').addEventListener('change', (e) => {
     cond[e.target.name] = e.target.value;
-    findStore.set(cond);
+    findStore.set({ [e.target.name]: e.target.value });
     shown = SCORE_ROWS;
     drawRegions();
     buildRegions();
@@ -5622,7 +5697,7 @@ async function viewCompare(parts, id) {
     <section class="card"><div class="pf-grid">
       <label class="pf-field"><span>비교할 면적대 (전용)</span><select id="cmpBand">${Fd.BANDS.map((b) => `<option value="${b.id}" ${b.id === cur.band ? 'selected' : ''}>${bandName(b.id)}</option>`).join('')}</select></label>
       <label class="pf-field"><span>후보 더하기 (${cur.items.length} / ${Cp.MAX})</span><select id="cmpPick" ${full || !picks.length ? 'disabled' : ''}><option value="">${full ? `${Cp.MAX}곳을 모두 골랐어요` : picks.length ? '관심단지·메모한 단지에서 고르기' : '고를 관심단지가 없어요'}</option>${group('관심단지')}${group('메모를 쓴 단지')}</select></label>
-    </div><p class="muted pf-fine">단지 화면, <a href="#/find">단지 찾기</a>, <a href="#/score">내 점수</a>의 '+ 비교' 버튼으로도 담을 수 있어요.</p>
+    </div><p class="muted pf-fine">단지 화면, <a href="#/find/sale">단지 찾기</a>, <a href="#/score">내 점수</a>의 '+ 비교' 버튼으로도 담을 수 있어요.</p>
     ${why && cols.length ? `<p class="find-need">${why} <a href="#/me">내 조건 넣기 →</a></p>` : ''}</section>
     ${cols.length ? `<div class="card table-wrap cmp-wrap" tabindex="0" role="region" aria-label="후보 비교표"><table class="cmp" style="--n:${cols.length}"><thead><tr><th></th>${cols.map(head).join('')}</tr></thead>
       <tbody>${ROWS.map(([label, fn]) => `<tr><th scope="row">${label}</th>${cols.map((c) => cell(c, fn)).join('')}</tr>`).join('')}</tbody>

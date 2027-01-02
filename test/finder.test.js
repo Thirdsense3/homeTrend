@@ -30,7 +30,7 @@ test('summarize: 기간 밖 거래와 직거래를 빼고 면적대별로 묶는
   ], FROM);
   assert.deepEqual(rows, [['가동', '나아파트', 2005, '1-2', [
     ['59', '59.9', [184, 60000]],
-    ['84', '84.97', [0, 79000, 30, 81000, 39, 80000]],
+    ['84', '84.97', [0, 79000, 30, 81000, 39, 80000], ['84.5', '84.97'], [0, 1, 1]],
   ]]]);
 });
 
@@ -104,4 +104,50 @@ test('maxBudget: 1천만 원 단위로 필요 현금이 내 자금 이하인 가
 test('maxBudget: 자금이 없으면 null, 1천만 원짜리도 안 되면 0', () => {
   assert.equal(L.maxBudget(P.summary({ homes: 0 }), { code: '11680', rate: 4 }), null);
   assert.equal(L.maxBudget(P.summary({ cash: 100, homes: 0, income: 0 }), { code: '11680', rate: 4 }), 0);
+});
+
+// ---------- 전세 찾기 (로드맵 30번) ----------
+const J = require('../lib/jeonse');
+const rent = (o) => ({ dong: '가동', apt: '나아파트', built: 2005, jibun: '1-2', area: 84.97, floor: 5, date: '2026-07-10', deposit: 50000, monthly: 0, lease: '신규', ...o });
+
+test('newJeonse: 신규 전세만 남기고 보증금을 가격으로 쓴다', () => {
+  const rows = F.newJeonse([
+    rent({}), rent({ date: '2026-05-31' }), rent({ lease: '갱신', deposit: 40000 }), rent({ lease: '', deposit: 41000 }), rent({ monthly: 50, deposit: 10000 }), rent({ date: '2026-08-01', deposit: 52000 }),
+  ], FROM);
+  assert.deepEqual(rows.map((r) => [r.date, r.price]), [['2026-07-10', 50000], ['2026-08-01', 52000]]);
+  assert.deepEqual(F.summarize(rows, FROM), [['가동', '나아파트', 2005, '1-2', [['84', '84.97', [39, 50000, 61, 52000]]]]]);
+});
+
+test('newJeonse: 같은 날 몰린 일괄 계약은 갱신·구분 없음까지 세어 뺀다', () => {
+  const day = [...Array(10)].map((_, i) => rent({ deposit: 20000 + i, lease: i < 4 ? '신규' : i < 8 ? '갱신' : '' }));
+  assert.deepEqual(F.newJeonse([...day, rent({ date: '2026-07-11' })], FROM).map((r) => r.date), ['2026-07-11']);
+  assert.equal(F.newJeonse(day.slice(0, 9), FROM).length, 4);
+});
+
+test('newJeonse: 표본이 충분할 때만 유난히 낮은 보증금을 빼고, 작은 면적은 ㎡당으로 견준다', () => {
+  const days = (n, o) => [...Array(n)].map((_, i) => rent({ date: `2026-08-${10 + i}`, ...o }));
+  assert.equal(F.newJeonse([...days(4), rent({ deposit: 24999 })], FROM).length, 4); // 중간값 5억의 절반 미만
+  assert.equal(F.newJeonse([...days(4), rent({ deposit: 25000 })], FROM).length, 5); // 꼭 절반이면 둔다
+  assert.equal(F.newJeonse([...days(3), rent({ deposit: 10000 })], FROM).length, 4); // 4건뿐이면 판단하지 않는다
+  assert.equal(F.newJeonse([...days(4, { area: 49, deposit: 40000 }), rent({ area: 20, deposit: 17000 })], FROM).length, 5);
+});
+
+test('전세 찾기: 가능한 최대 보증금과 같은 계약까지 센다', () => {
+  const s = P.summary({ cash: 12000, income: 6000, homes: 0 });
+  const top = J.maxDeposit(s, { rate: 4, age: null }).deposit;
+  assert.ok(J.evaluate(s, { deposit: top, rate: 4 }).plan.left >= 0);
+  assert.ok(J.evaluate(s, { deposit: top + 100, rate: 4 }).plan.left < 0);
+  const d = F.file({ 11680: F.summarize(F.newJeonse([rent({ deposit: top }), rent({ deposit: top + 100 })], FROM), FROM) }, { from: FROM, partial: '202612' });
+  const r = find(d, top);
+  assert.deepEqual([r.total, r.under, r.items[0].midUnder], [2, 1, top]);
+});
+
+test('search: areaUnder는 상한 이하 거래에서만 고른다', () => {
+  const d = data([trade({ area: 65, price: 25000 }), trade({ area: 59, price: 40000 }), trade({ area: 59, price: 41000 })]);
+  const x = find(d, 30000, '59').items[0];
+  assert.deepEqual([x.area, x.areaUnder, x.midUnder], ['59', '65', 25000]);
+  assert.equal(find(d, 50000, '59').items[0].areaUnder, '59');
+  // 중간값도 그 면적 거래로만 구할 수 있다
+  const m = find(data([trade({ area: 59, price: 20000 }), trade({ area: 59, price: 29000 }), trade({ area: 65, price: 25000 })]), 30000, '59').items[0];
+  assert.deepEqual([m.areaUnder, m.midAreaUnder, m.midUnder], ['59', 24500, 25000]);
 });

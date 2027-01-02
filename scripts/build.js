@@ -143,7 +143,7 @@ function write(rel, data) {
   const leaseStale = []; // 계약 구분 없이 받아 둔 전월세 (지역, 월)
   const leaseCount = { 신규: 0, 갱신: 0, '': 0 }; // 최근 6개 완성월 전세의 계약 구분 (빌드 로그)
   const panels = [];
-  const finderFrom = finder.fromDate(yms), finderRegions = {}, finderMissing = [], scoreRegions = {}, scoreMissing = [];
+  const finderFrom = finder.fromDate(yms), finderRegions = {}, finderMissing = [], jeonseRegions = {}, jeonseMissing = [], scoreRegions = {}, scoreMissing = [];
   await pool(regions, 2, async (r) => {
     const [tradeMonths, rentMonths] = [await fetchAll('trade', r.code, [...yms, partialYm]), await fetchAll('rent', r.code, [...yms, partialYm])];
     // all: 이번 달 포함 (이력·변화·지역 데이터 파일), trades: 완성된 달까지 (지표·예측). 지표 쪽 실패 판정도 완성된 달만 본다
@@ -163,6 +163,9 @@ function write(rel, data) {
     // 단지 찾기 요약 (로드맵 24번): 최근 6개월 + 이번 달 매매. 일괄 거래는 다른 지표처럼 뺀다
     finderRegions[r.code] = finder.summarize(an.markBulk(all).filter((t) => !t.bulk), finderFrom);
     if (tradeMonths.slice(-finder.MONTHS - 1).some((m) => !m.ok)) finderMissing.push(r.code);
+    // 전세 찾기 요약 (로드맵 30번): 같은 기간의 신규 전세. 계약 구분 없이 받아 둔 달은 신규를 가릴 수 없어 누락으로 본다
+    jeonseRegions[r.code] = finder.summarize(finder.newJeonse(allRents, finderFrom), finderFrom);
+    if (rentMonths.slice(-finder.MONTHS - 1).some((m) => !m.ok || lacksLease(m.ym, m.rows))) jeonseMissing.push(r.code);
     // 지표(고점·장기 평균 거래량)는 받은 기간 전체로 계산하고, 스파크라인·궤적용 시계열만 잘라 보낸다
     const { series, indicators } = an.regionSummary(yms, trades, rents);
     // 내 기준 점수 (로드맵 26번)
@@ -233,8 +236,10 @@ function write(rel, data) {
   console.log(`입주 예정: ${supplyData.asOf} 기준, 추적 지역 ${supplyData.kept}행 (그 밖 ${supplyData.dropped}행 제외)`);
   // 전체 단지 검색 목록 (상단 검색창)
   write('data/search.json', { v: 1, regions: search });
-  const finderSize = write('data/finder.json', finder.file(finderRegions, { months: Math.min(finder.MONTHS, yms.length), from: finderFrom, partial: partialYm, missing: finderMissing }));
-  console.log(`단지 찾기 요약: ${finderFrom}부터, ${(finderSize / 1024).toFixed(0)}KB (gzip ${(zlib.gzipSync(fs.readFileSync(path.join(DIST, 'data/finder.json'))).length / 1024).toFixed(0)}KB)`);
+  for (const [name, file, data, lost] of [['단지 찾기', 'finder', finderRegions, finderMissing], ['전세 찾기', 'finder-jeonse', jeonseRegions, jeonseMissing]]) {
+    const size = write(`data/${file}.json`, finder.file(data, { months: Math.min(finder.MONTHS, yms.length), from: finderFrom, partial: partialYm, missing: lost }));
+    console.log(`${name} 요약: ${finderFrom}부터, ${(size / 1024).toFixed(0)}KB (gzip ${(zlib.gzipSync(fs.readFileSync(path.join(DIST, `data/${file}.json`))).length / 1024).toFixed(0)}KB)`);
+  }
   const scoreSize = write('data/score.json', score.file(scoreRegions, stockData, scoreMissing));
   console.log(`내 기준 점수 지표: ${(scoreSize / 1024).toFixed(0)}KB (gzip ${(zlib.gzipSync(fs.readFileSync(path.join(DIST, 'data/score.json'))).length / 1024).toFixed(0)}KB)`);
   // 수집 누락은 완성된 달만 (이번 달 실패는 지표·예측에 영향이 없다). 이번 달 실패는 meta.partial.missing으로 따로 알린다
